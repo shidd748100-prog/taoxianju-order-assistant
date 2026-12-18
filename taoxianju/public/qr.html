@@ -1,0 +1,23 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>陶仙居 · 微信桌码</title><link rel="icon" href="/logo.svg">
+<link rel="stylesheet" href="/qr.css"><script defer src="/vendor/qr.js"></script><script defer src="/qr.js"></script>
+</head><body><main>
+<section id="print"><img src="/logo.svg" width="52" alt="">
+<h1>陶仙居鱼籽炸酱面</h1>
+<h2><span id="number">03</span> 号桌</h2>
+<canvas width="330" height="330" id="matrix" aria-label="点单二维码" hidden></canvas>
+<p id="msg" role="status">正在获取门店地址…</p>
+</section>
+<form onsubmit="return false">
+<label>桌号<input id="table" maxlength="3" inputmode="numeric" value="03" autocomplete="off"></label>
+<label id="net" hidden>地址<select id="ip"></select></label>
+</form>
+<a id="url" target="_blank" rel="noopener"></a>
+<div class="buttons"><button id="download" disabled>保存桌码</button><button id="printBtn" disabled>打印桌码</button></div>
+<a id="return" href="/admin">
+  <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+  返回店主后台
+</a>
+<p class="help">请让手机与电脑连接同一无线网络。更换网络后请重新生成并试扫。</p>
+</main></body></html>

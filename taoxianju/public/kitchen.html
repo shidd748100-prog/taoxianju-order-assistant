@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="robots" content="noindex">
+  <title>后厨看板 · 陶仙居鱼籽炸酱面</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="stylesheet" href="/staff.css">
+  <link rel="stylesheet" href="/receipt.css">
+  <script src="/receipt.js" defer></script>
+  <script src="/staff.js" defer></script>
+</head>
+<body data-screen="kitchen">
+  <main id="app"><p class="opening">正在打开后厨看板…</p></main>
+  <div id="notices" role="status" aria-live="polite"></div>
+  <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+  <dialog id="receipt-preview" aria-labelledby="receipt-title">
+    <div class="receipt-tools">
+      <div class="row">
+        <h2 id="receipt-title">小票预览</h2>
+        <button id="receipt-close" type="button" aria-label="关闭小票预览">×</button>
+      </div>
+      <div class="receipt-sizes" role="group" aria-label="热敏纸宽度">
+        <button type="button" data-roll="80">80 mm</button>
+        <button type="button" data-roll="58">58 mm</button>
+      </div>
+    </div>
+    <div id="receipt-body" tabindex="0" aria-label="结账单内容"></div>
+    <div class="receipt-actions">
+      <small>请选择对应纸宽，缩放 100%，关闭页眉和页脚。</small>
+      <button class="solid" type="button" id="receipt-print">打印小票</button>
+    </div>
+  </dialog>
+  <section id="ticket"></section>
+</body>
+</html>

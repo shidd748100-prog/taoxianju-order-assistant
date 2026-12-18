@@ -1,0 +1,22 @@
+# Runtime records, user-uploaded photos, custom data directories
+data/
+demo-data/
+uploads/
+store.json
+store.json.*
+uploads-*.jpg
+*.tmp
+*.bak
+*.log
+taoxianju/test/run-*/
+.env
+.env.*
+node_modules/
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.zip
+*.mp4
+

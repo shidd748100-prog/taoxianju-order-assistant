@@ -1,0 +1,34 @@
+*{box-sizing:border-box}body{background:#ebebeb;color:#0a0a0a;font:16px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;text-align:center;margin:0;padding:clamp(12px,6vh,90px) 12px}main{background:white;width:min(420px,100%);border-radius:30px;margin:auto;padding:26px 24px}h1{font-size:22px;margin:6px 0}h2{font-size:22px;margin:0 auto}#matrix{max-width:min(256px,85%);height:auto;vertical-align:middle;image-rendering:pixelated}p{margin:0}form,.buttons,label{display:flex;align-items:center;gap:10px;justify-content:center;flex-wrap:wrap}form{padding-top:18px;margin-top:17px;border-top:1px solid #eee}form,input,select{font-size:15px}input,select{height:38px;border-radius:10px;border:1px solid #d7d7da;background:white;text-align:center;color:black}select{max-width:185px}input{width:72px;font-weight:bold}a{color:#555;font-size:14px;text-decoration:none;display:block;margin-top:12px;overflow-wrap:anywhere}#url{color:#2460af;margin-bottom:14px}button{flex:1;background:#efeff1;color:#111;font:inherit;border:none;padding:13px 12px;border-radius:24px;cursor:pointer}button:disabled{opacity:.4}#printBtn{background:#000;color:white}.help{color:#666;font-size:13px;margin:14px 0 0}body.embed{padding:0;background:white}.embed main{padding-top:18px}.embed #return,[hidden]{display:none!important}@media print{body,main{background:#fff;padding:0}main>:not(#print){display:none}main{margin:20mm auto}#matrix{width:74mm;max-width:100%}#msg{font-size:16px}h2{font-size:30px}#print{break-inside:avoid;border:1px dashed #aaa;padding:22px;border-radius:20px}}
+@media screen {
+  #return {
+    display:flex;align-items:center;justify-content:center;gap:9px;
+    width:100%;min-height:50px;margin-top:12px;padding:10px 16px;
+    border:2px solid #111;border-radius:26px;background:#fff;color:#111;
+    font-size:16px;font-weight:650;touch-action:manipulation
+  }
+  #return:focus-visible {outline:3px solid #2563bd;outline-offset:3px}
+  #return:active {background:#dedede}
+}
+@media screen and (hover:hover) {
+  #return:hover {background:#111;color:#fff}
+}
+@media screen and (max-height:800px) {
+  body:not(.embed) {padding-block:12px}
+  body:not(.embed) main {padding-block:18px}
+  body:not(.embed) #matrix {max-width:min(256px,85%,32vh)}
+  body:not(.embed) #print img {width:40px}
+  body:not(.embed) form {margin-top:12px;padding-top:12px}
+}
+@media screen and (max-height:660px) {
+  body:not(.embed) main {padding:12px 16px}
+  body:not(.embed) #print img {width:32px}
+  body:not(.embed) h1,body:not(.embed) h2 {font-size:19px;margin:2px 0}
+  body:not(.embed) #url {margin-block:8px}
+  body:not(.embed) button {padding-block:11px}
+  #return {min-height:46px;margin-top:9px}
+}
+@media screen and (max-height:540px) {
+  body:not(.embed) main {display:flex;flex-direction:column}
+  #return {order:-1;margin:0 0 12px}
+  body:not(.embed) #matrix {max-width:min(220px,85%)}
+}

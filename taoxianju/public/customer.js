@@ -1,0 +1,650 @@
+(() => {
+'use strict';
+const $ = selector => document.querySelector(selector);
+const $$ = selector => [...document.querySelectorAll(selector)];
+const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({
+  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+}[c]));
+const money = (fen, fixed = false) => '¥' + (fen / 100).toFixed(fixed || fen % 100 ? 2 : 0);
+const icons = {
+  pin:'<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+  chev:'<path d="m6 9 6 6 6-6"/>',
+  bell:'<path d="M5 9a7 7 0 0 1 14 0c0 6 3 5 3 8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1c0-3 3-2 3-8m4 10a3 3 0 0 0 6 0"/>',
+  eye:'<path d="M1 12S5 5 12 5s11 7 11 7-4 7-11 7S1 12 1 12Z"/><circle cx="12" cy="12" r="3"/>',
+  bot:'<path d="M11 3C6 3 2 7 2 12c0 1.8.5 3.5 1.4 5L2 22l5-1.7c1.4.6 3 .9 4 .9 6 0 10-4 10-9.2M7 11v1m6-1v1m-5 3c1.2 1 3 1 4 0"/><path d="M18 1q0 5 5 5-5 0-5 5 0-5-5-5 5 0 5-5Z"/>',
+  bag:'<path d="M5.7 7h12.6a2 2 0 0 1 2 1.8l1 10a3 3 0 0 1-3 3.2H5.7a3 3 0 0 1-3-3.2l1-10a2 2 0 0 1 2-1.8ZM8 10V6a4 4 0 1 1 8 0v4"/>',
+  search:'<circle cx="10.5" cy="10.5" r="8"/><path d="m17 17 5 5"/>',
+  filter:'<path d="M2 5h20M6 12h12m-8 7h4"/>',
+  home:'<path d="M3 10 10 3a3 3 0 0 1 4 0l7 7v9a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3Z"/><path d="M10 18h4" stroke="var(--cut, currentColor)"/>',
+  book:'<rect x="4" y="2" width="16" height="20" rx="3"/><path d="M4 18h16M8 7h8m-8 4h5M7 2v16"/>',
+  large:'<circle cx="12" cy="12" r="10.5"/><path d="m6 16 3.5-9 3.5 9m-6-2.8h5M14 10h5m-2.5-2.5v5"/>',
+  close:'<path d="m6 6 12 12M6 18 18 6"/>',
+  back:'<path d="M21 12H3m7-7-7 7 7 7"/>',
+  plus:'<path d="M5 12h14M12 5v14"/>',
+  minus:'<path d="M5 12h14"/>',
+  send:'<path d="M12 21V4m-7 7 7-7 7 7"/>',
+  check:'<path d="m5 12 4 4L19 6"/>',
+  copy:'<rect x="8" y="8" width="13" height="13" rx="3"/><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2"/>',
+  ticket:'<path d="M4 22V4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v18l-4-3-4 3-4-3ZM8 7h8m-8 5h5"/>',
+  voice:'<path d="M3 9h4l5-4v14l-5-4H3Zm13-1q4 4 0 8m3-11q7 7 0 14"/>',
+  bowl:'<path d="M2 11h20a10 9 0 0 1-20 0Zm6 10h8M4 8l13-6M7 8l13-3"/>'
+};
+const icon = key => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[key]}</svg>`;
+$$('[data-icon]').forEach(node => {node.outerHTML = icon(node.dataset.icon);});
+function store(key, value) {
+  try { localStorage.setItem('txj.' + key, JSON.stringify(value)); } catch { /* WebView privacy mode */ }
+}
+function read(key, fallback) {
+  try { return JSON.parse(localStorage.getItem('txj.' + key)) ?? fallback; } catch { return fallback; }
+}
+const params = new URLSearchParams(location.search);
+const sourceTable = (params.get('table') || '01').trim().slice(0, 16) || '01';
+const embedded = window.parent !== window;
+const requestedOrder = params.get('view') === 'order' ? params.get('id') : null;
+try { localStorage.removeItem('txj.orders'); } catch { /* No persistent storage in private WebViews. */ }
+
+// Only a reload of this exact top-level history entry can resume a visit. A scan,
+// another tab, or an embedded demo starts with a distinct credential.
+function resumeVisit() {
+  if (embedded || performance.getEntriesByType?.('navigation')[0]?.type !== 'reload') return null;
+  const saved = history.state?.txjVisit;
+  return saved && saved.sourceTable === sourceTable && /^[a-f0-9]{64}$/.test(saved.visitKey)
+    && Array.isArray(saved.orders) ? saved : null;
+}
+const resumed = resumeVisit();
+const visitKey = resumed?.visitKey || randomId(32);
+let table = resumed?.table || sourceTable;
+let mode = resumed?.mode || 'dinein', note = '', hidePrice = false;
+let dishes = [], version = null, filter = '', showAvailable = false;
+const cart = new Map();
+const dishFor = id => dishes.find(d => d.id === id);
+let lastOrders = resumed?.orders || [];
+let chosenOrder, submitting = false, activeSheet = '', restoreFocus;
+let chats = [], pending = null, memo = '', modeDraft;
+function ownOrders() {
+  return lastOrders.filter(order => order.table === table);
+}
+function saveVisit() {
+  if (embedded) return;
+  try {
+    history.replaceState({txjVisit:{visitKey, sourceTable, table, mode, orders:lastOrders, chosenOrder}}, '');
+  } catch { /* Keep the visit in memory if the browser blocks history writes. */ }
+}
+function updateBell() {
+  $('#bell').classList.toggle('has-orders', ownOrders().length > 0);
+}
+// The demo's preview reads an isolated copy. No cross-origin messaging or writes
+// to sibling frames, and no query parameter ever carries the credential.
+if (embedded && window.frameElement) {
+  window.txjVisitSnapshot = () => ({visitKey, table, orders:ownOrders().map(order=>({...order}))});
+}
+function guestPreview() {
+  if (!embedded || !requestedOrder) return null;
+  try {
+    const guest = window.parent.document.querySelector('#guest')?.contentWindow;
+    if (!guest || guest === window) return null;
+    const snapshot = guest.txjVisitSnapshot?.();
+    return snapshot?.orders.some(o=>o.id===requestedOrder) ? snapshot : null;
+  } catch { return null; }
+}
+let preview = guestPreview();
+const visibleOrders = () => preview ? preview.orders : ownOrders();
+function rememberOrder(order, originTable) {
+  const summary = {
+    id:order.id, number:order.number, createdAt:order.createdAt, total:order.total,
+    mode:order.mode, table:order.mode === 'dinein' ? order.table : originTable
+  };
+  table = summary.table;
+  mode = summary.mode;
+  lastOrders = [summary,...lastOrders.filter(o=>o.id!==order.id)];
+  updateMode();
+  saveVisit();
+}
+const cartChanges = new Map();
+function changeMessage() {
+  return cartChanges.size ? [...cartChanges.values()].join('。') + '，请重新核对。' : '';
+}
+let toastTimer;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function toast(message) {
+  clearTimeout(toastTimer);
+  $('#toast').hidden = false;
+  $('#toast').textContent = message;
+  toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 3300);
+}
+function scrollTop() { window.scrollTo({top:0,behavior:reduced?'auto':'smooth'}); }
+function scrollMenu() { $('.searchbar').scrollIntoView({block:'start',behavior:reduced?'auto':'smooth'}); }
+function large(on) {
+  document.documentElement.classList.toggle('large', on);
+  $('#large').setAttribute('aria-pressed',on);
+  store('large', on);
+}
+large(read('large', false));
+$('#large').onclick = () => {
+  const on = !document.documentElement.classList.contains('large');
+  large(on);
+  toast(on ? '已开启大字模式' : '已恢复标准字号');
+};
+function updateNav() {
+  const active = cart.size ? 'cart' : $('.searchbar').getBoundingClientRect().top < 75 ? 'list' : 'home';
+  $$('nav button').forEach(btn => btn.classList.toggle('active',btn.id === active));
+}
+window.addEventListener('scroll',updateNav,{passive:true});
+function clearFilter() {
+  filter = ''; showAvailable = false;
+  $('#search').value = '';
+  renderMenu();
+}
+$('#home').onclick = () => { clearFilter(); scrollTop(); };
+$('#list').onclick = () => { clearFilter(); scrollMenu(); };
+function showSheet(key, title, markup) {
+  if (!activeSheet) restoreFocus = document.activeElement;
+  activeSheet = key;
+  $('#sheet').classList.toggle('assistant',key === 'ask');
+  $('#sheetTitle').textContent = title;
+  $('#sheetContent').innerHTML = markup;
+  $('#shade').hidden = false;
+  $('#app').inert = true;
+  document.body.classList.add('locked');
+  $('#sheet').focus({preventScroll:true});
+  $('#sheetContent').scrollTop = 0;
+  $('#toast').hidden = true;
+}
+function closeSheet() {
+  if (submitting) return;
+  if (activeSheet === 'mode' && modeDraft) {
+    ({mode, table} = modeDraft);
+    modeDraft = null;
+    updateMode();
+  }
+  if (activeSheet === 'mode' || activeSheet === 'checkout') saveVisit();
+  activeSheet = '';
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  $('#shade').hidden = true;
+  $('#sheetContent').innerHTML = '';
+  document.body.classList.remove('locked');
+  $('#app').inert = false;
+  restoreFocus?.focus({preventScroll:true});
+}
+$('#close').onclick = closeSheet;
+$('#shade').onclick = ev => { if(ev.target === $('#shade')) closeSheet(); };
+document.addEventListener('keydown',ev => { if (ev.key === 'Escape' && activeSheet) closeSheet(); });
+function updateMode() {
+  updateBell();
+  $('#location').textContent = mode === 'dinein' ? table + ' 桌 · 堂食' : '打包带走';
+  $('#mode').innerHTML = (mode === 'dinein' ? '堂食' : '打包') + icon('chev');
+}
+function switcher() {
+  return `<div class="row segment"><button type="button" data-mode="dinein">堂食</button><button type="button" data-mode="takeout">打包</button></div>
+    <label id="tableWrap" class="row input-row">桌号<input id="table" maxlength="16" type="text" enterkeyhint="done" value="${html(table)}" placeholder="填写桌号"></label>`;
+}
+function wireMode() {
+  function update() {
+    $$('[data-mode]').forEach(node => node.setAttribute('aria-pressed',node.dataset.mode === mode));
+    $('#tableWrap').hidden = mode === 'takeout';
+    updateMode();
+  }
+  $$('[data-mode]').forEach(node => { node.onclick = () => { mode = node.dataset.mode; update(); }; });
+  $('#table').oninput = ev => { table = ev.target.value.trim(); updateMode(); };
+  update();
+}
+function tableReady() {
+  if (mode !== 'dinein' || table) return true;
+  $('#table').focus(); toast('堂食请填写桌号'); return false;
+}
+function modeSheet() {
+  modeDraft = { mode, table };
+  showSheet('mode','用餐方式',`<div class="scroll">${switcher()}</div><button id="saveMode" class="primary">确定</button>`);
+  wireMode();
+  $('#saveMode').onclick = () => { if (tableReady()) { modeDraft = null; closeSheet(); } };
+}
+$('#mode').onclick = $('#address').onclick = modeSheet;
+updateMode();
+
+function photo(dish) {
+  const src = typeof dish.image === 'string' && /^\/images\/[a-z0-9_-]+\.(?:webp|png|jpe?g)$/i.test(dish.image) ? dish.image : '/logo.svg';
+  return `<img class="photo" alt="" src="${src}">`;
+}
+// Capture failed downloads from dynamically rendered cards; the offline logo is an inline image.
+document.addEventListener('error', event => {
+  const image = event.target;
+  if (image instanceof HTMLImageElement && image.classList.contains('photo')) {
+    const fallback = $('.shop img').src;
+    if (image.src !== fallback) image.src = fallback;
+  }
+}, true);
+function controls(dish) {
+  const id = html(dish.id), name = html(dish.name), qty = cart.get(dish.id)?.qty || 0;
+  if (dish.soldOut) return '<span class="tag out">已售罄</span>';
+  return `<div class="row stepper">${qty ? `<button class="circle minus" data-minus="${id}" aria-label="减少一份${name}">${icon('minus')}</button><b>${qty}</b>` : ''}
+    <button class="circle plus" data-add="${id}" aria-label="加一份${name}">${icon('plus')}</button></div>`;
+}
+function card(dish, featured = false) {
+  const badge = featured ? `<span class="tag">${html(dish.tags.filter(t=>t!=='招牌').slice(0,2).join(' · ') || dish.category)}</span>` : '';
+  return `<article class="dish ${featured ? 'featured' : ''} ${dish.soldOut ? 'sold' : ''}">
+    ${photo(dish)}
+    <div class="info">${badge}<h3>${html(dish.name)}</h3><p>${html(dish.description || dish.tags.join(' · ') || dish.category)}</p></div>
+    <div class="row buy"><strong>${money(dish.price)}</strong>${controls(dish)}</div>
+  </article>`;
+}
+function renderMenu() {
+  const terms = $('#search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const filtering = !!(terms.length || filter || showAvailable);
+  const featured = dishes.find(d => !d.soldOut) || dishes[0];
+  $('#feature').hidden = !featured || filtering;
+  $('#featured').innerHTML = !$('#feature').hidden ? card(featured,true) : '';
+  const items = dishes.filter(d => {
+    const desc = [d.name,d.category,d.description,...d.tags].join(' ').toLowerCase();
+    return (!filter || d.category === filter) && (!showAvailable || !d.soldOut) && terms.every(term => desc.includes(term));
+  });
+  $('#selection').hidden = !(filter || showAvailable);
+  $('#selection').innerHTML = `<button class="tag" data-reset>${html([filter,showAvailable ? '仅看在售' : ''].filter(Boolean).join(' · '))}${icon('close')}</button>`;
+  $('#menuTitle').textContent = filtering ? `找到 ${items.length} 道菜` : '全部菜单';
+  const remaining = filtering ? items : items.filter(d => d.id !== featured?.id);
+  $('#menuSection').hidden = !filtering && !!featured && !remaining.length;
+  $('#menu').innerHTML = remaining.map(d => card(d)).join('') || `<div class="empty">${filtering ? '没找到匹配的菜品<button class="pill" data-reset>查看全部</button>' : '暂无菜品，请稍后再来'}</div>`;
+  updateNav();
+}
+$('#search').oninput = renderMenu;
+$('#search').onsearch = renderMenu;
+$('#search').onkeydown = ev => {if (ev.key === 'Enter') { ev.target.blur(); scrollMenu(); }};
+$('#filter').onclick = $('#category').onclick = () => {
+  const categories = ['', ...new Set(dishes.map(d=>d.category))];
+  showSheet('filter','筛选菜品',`<div class="scroll">
+    <div class="chips">${categories.map(c => `<button data-cat="${html(c)}" aria-pressed="${c===filter}">${html(c||'全部')}</button>`).join('')}</div>
+    <label class="row availability"><input id="available" type="checkbox" ${showAvailable?'checked':''}>仅看在售</label>
+    </div><button id="applyFilter" class="primary">查看菜品</button>`);
+  $$('[data-cat]').forEach(btn => btn.onclick = () => {
+    $$('[data-cat]').forEach(other => other.setAttribute('aria-pressed',other===btn));
+  });
+  $('#applyFilter').onclick = () => {
+    filter = $('[data-cat][aria-pressed=true]').dataset.cat;
+    showAvailable = $('#available').checked;
+    closeSheet(); renderMenu(); scrollMenu();
+  };
+};
+
+function totals() {
+  let qty=0,total=0;
+  cart.forEach(item => { qty += item.qty; total += item.qty * item.price; });
+  return {qty,total};
+}
+function renderSummary() {
+  const {qty,total} = totals();
+  $('#amount').textContent = hidePrice ? '••••' : money(total, true);
+  $('#amountTitle').textContent = qty ? `本单合计 · ${qty} 份` : '本单合计';
+  $('#badge').hidden = !qty;
+  $('#badge').textContent = qty > 99 ? '99+' : String(qty);
+  $('#cartLabel').textContent = qty && !hidePrice ? money(total) : '购物袋';
+  $('#cart').setAttribute('aria-label',qty ? '去结算，共' + qty + '份' : '购物袋');
+  updateNav();
+}
+$('#hidePrice').onclick = () => {
+  hidePrice = !hidePrice;
+  $('#hidePrice').setAttribute('aria-label', hidePrice ? '显示金额' : '隐藏金额');
+  $('#hidePrice').classList.toggle('strike',hidePrice);
+  renderSummary();
+};
+function changeQty(id, delta) {
+  if (submitting) return;
+  const dish = dishFor(id);
+  if (pending) { checkout(); toast('请先确认上一笔订单是否提交成功'); return; }
+  if (!dish || dish.soldOut) { toast('这道菜暂时无法购买'); return; }
+  const qty = (cart.get(id)?.qty || 0) + delta;
+  if (qty > 99) {toast('单道菜每单限 99 份');return;}
+  // A fresh selection supersedes a previous removal. Keep other line warnings visible.
+  const previousWarning = changeMessage();
+  if (!cart.size && qty > 0) cartChanges.clear();
+  else if (!cart.has(id) || qty === 0) cartChanges.delete(id);
+  if (previousWarning && $('#toast').textContent === previousWarning && previousWarning !== changeMessage()) {
+    $('#toast').hidden = true;
+  }
+  if (qty > 0) cart.set(id,{qty,id,price:dish.price});
+  else cart.delete(id);
+  renderSummary(); renderMenu();
+  if (activeSheet === 'checkout') renderBag();
+  if (activeSheet === 'ask') renderChat();
+}
+document.addEventListener('click',ev => {
+  const node = ev.target.closest('[data-add],[data-minus],[data-reset]');
+  if (!node) return;
+  if (node.hasAttribute('data-reset')) { clearFilter(); scrollMenu(); return; }
+  changeQty(node.dataset.add || node.dataset.minus, node.dataset.add ? 1 : -1);
+});
+
+function renderBag() {
+  const {qty,total} = totals();
+  $('#changes').hidden = !cartChanges.size;
+  $('#changes').textContent = changeMessage();
+  $('#lines').innerHTML = [...cart.values()].map(line => {
+    const dish = dishFor(line.id);
+    return `<div class="row line">${photo(dish)}<div class="grow"><h3>${html(dish.name)}</h3>
+      <p>${money(line.price)} × ${line.qty}　<b>${money(line.price*line.qty)}</b></p></div>${controls(dish)}</div>`;
+  }).join('') || '<div class="empty">还没选菜，去看看菜单吧。</div>';
+  $('#settings').hidden = !qty;
+  $('#submitOrder').innerHTML = qty ? `<span>${qty} 份 · ${money(total,true)}</span><span>提交订单</span>` : '去选菜';
+  $('#submitOrder').classList.toggle('split', !!qty);
+  $('#submitOrder').disabled = submitting;
+}
+function checkout() {
+  if (pending) {
+    showSheet('retry','确认提交结果',`<div class="scroll"><p>还未收到回执。点击重试，将使用原订单编号提交，避免重复下单。</p>
+      <p>${html(pending.mode === 'dinein' ? pending.table+' 桌' : '打包')}　${money(pending.items.reduce((n,i)=>n+i.qty*i.price,0),true)}</p></div>
+      <button class="primary" id="submitOrder">重试原订单</button>`);
+  } else {
+    showSheet('checkout','确认订单',`<div class="scroll">
+      <div id="changes" role="alert" hidden></div>
+      <div id="lines"></div>
+      <div id="settings">
+        ${switcher()}
+        <label class="row input-row">备注<input type="text" id="note" maxlength="120" value="${html(note)}" placeholder="如少葱、酱分开装"></label>
+        <p class="note">到店付款，提交后订单将直接发给后厨。</p>
+      </div>
+      </div><button id="submitOrder" class="primary"></button>`);
+    wireMode();
+    $('#note').oninput = ev => { note = ev.target.value; };
+    renderBag();
+  }
+  $('#submitOrder').onclick = submit;
+}
+$('#checkout').onclick = $('#cart').onclick = checkout;
+function randomId(bytes=16) {
+  return [...crypto.getRandomValues(new Uint8Array(bytes))].map(x => x.toString(16).padStart(2,'0')).join('');
+}
+async function submit() {
+  if (submitting) return;
+  if (!pending && !cart.size) { closeSheet(); clearFilter(); scrollMenu(); return; }
+  if (!pending && !tableReady()) return;
+  submitting = true;
+  $('#sheetContent').inert = true;
+  $('#close').disabled = true;
+  $('#submitOrder').textContent = '正在提交…';
+  pending ||= { requestId: randomId(), mode, table, note, items: [...cart.values()] };
+  const originTable = pending.table || sourceTable;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(),10000);
+  let result, error;
+  try {
+    const res = await fetch('/api/orders',{
+      method:'POST', headers:{'Content-Type':'application/json','X-Visit-Key':visitKey},
+      body:JSON.stringify(pending), signal:controller.signal
+    });
+    result = await res.json();
+    if (!res.ok) error = result.error || '订单提交失败，请重试';
+    pending = null;
+  } catch {
+    error = '未收到订单回执，请重试';
+  } finally {
+    clearTimeout(timeout);
+    $('#sheetContent').inert = false;
+    $('#close').disabled = false;
+    submitting = false;
+  }
+  if (error) {
+    if (result?.items) applyMenu(result);
+    checkout(); toast(error); return;
+  }
+  cart.clear(); note = ''; cartChanges.clear(); $('#toast').hidden = true;
+  rememberOrder(result.order, originTable);
+  clearFilter(); renderSummary(); closeSheet();
+  openOrder(result.order.id, result.order);
+}
+function speak(answer) {
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return toast('当前浏览器不支持朗读');
+  if (speechSynthesis.speaking) { speechSynthesis.cancel(); return; }
+  const words = answer.dishes.map(d => d.name + '，' + d.price/100 + '元。' + d.description).join(' ');
+  const utter = new SpeechSynthesisUtterance(answer.text + words);
+  utter.lang = 'zh-CN'; utter.rate = .95;
+  utter.onerror = ev => { if(!/canceled|interrupted/.test(ev.error)) toast('语音暂不可用，请看文字推荐'); };
+  speechSynthesis.speak(utter);
+}
+function renderChat(scroll = false) {
+  const history = $('#chatHistory');
+  const greet = {text:'想吃点什么？告诉我口味或预算，我来帮你挑。',dishes:dishes.filter(d=>!d.soldOut).slice(0,2)};
+  const answers = chats.map(q => window.askMenu(q,dishes));
+  history.innerHTML = (chats.length ? chats : ['']).map((q,i) => {
+    const answer = answers[i] || greet;
+    return `<div class="exchange">${q ? `<p class="bubble me">${html(q)}</p>` : ''}
+      <div class="agent-head row"><img src="/logo.svg" width="28" height="28" alt="">陶仙居助手
+      <button class="listen row" data-speak="${i}">${icon('voice')}朗读</button></div>
+      <p class="bubble">${html(answer.text)}</p>${answer.dishes.map(d => card(d)).join('')}</div>`;
+  }).join('');
+  $$('[data-speak]').forEach(btn => btn.onclick = () => speak(answers[Number(btn.dataset.speak)] || greet));
+  if (scroll) history.scrollTop = history.lastElementChild.offsetTop;
+  const {qty,total} = totals();
+  $('#chatCheckout').hidden = !qty;
+  $('#chatCheckout').textContent = `去结算 · ${qty} 份　${money(total,true)}`;
+}
+function ask(question) {
+  if (!question.trim()) return;
+  chats = [...chats.slice(-4),question.trim()];
+  $('#question').value = '';
+  $('#question').blur();
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  renderChat(true);
+}
+$('#ask').onclick = () => {
+  showSheet('ask','问问助手',`<div class="scroll" id="chatHistory" aria-live="polite"></div>
+    <div class="examples row">${['推荐一碗面','20 元以内','不辣的面','有啥饮品'].map(q => `<button>${q}</button>`).join('')}</div>
+    <form class="row" id="chatForm"><input id="question" type="text" placeholder="问菜名、口味或价格" aria-label="问问菜单" maxlength="120" autocomplete="off" required>
+    <button id="send" class="circle" aria-label="发送">${icon('send')}</button></form>
+    <button class="primary" id="chatCheckout" hidden></button>`);
+  $$('.examples button').forEach(btn => btn.onclick = () => ask(btn.textContent));
+  $('#chatForm').onsubmit = ev => { ev.preventDefault(); ask($('#question').value); };
+  $('#chatCheckout').onclick = checkout;
+  renderChat(true);
+};
+
+const states = {new:'待接单',preparing:'制作中',ready:'待取餐',done:'已完成'};
+const descriptions = {
+  new:'订单已发送给后厨，等待接单。', preparing:'后厨已接单，正在为你制作。', ready:'餐品已备好，请凭取餐号取餐。', done:'本单已完成，谢谢光临。'
+};
+const formatTime = (when, date=false) => new Date(when).toLocaleString('zh-CN',
+  date ? {month:'2-digit',day:'2-digit'} : {hour:'2-digit',minute:'2-digit',hour12:false});
+const orderName = o => o.mode === 'dinein' ? '堂食 · ' + o.table + ' 桌' : '打包带走';
+function renderOrder(order) {
+  if (order.id !== chosenOrder || memo === order.id + order.updatedAt) return;
+  memo = order.id + order.updatedAt;
+  const events = order.history;
+  const current = Object.keys(states).indexOf(order.status);
+  const details = (key,value) => `<div class="row detail"><span>${key}</span><b>${html(value)}</b></div>`;
+  const steps = [['new','已下单'],['preparing','制作中'],current===3 ? ['done','已完成'] : ['ready','可取餐']];
+  $('#orderData').innerHTML = `<div class="row order-number">
+      <span class="circle">${icon('bag')}</span>
+      <div class="grow"><span class="hint">取餐号</span><div class="row"><strong>${html(order.number)}</strong>
+      <button id="copy" aria-label="复制取餐号">${icon('copy')}</button></div></div>
+      <span class="tag">${states[order.status]}</span>
+    </div>
+    <div class="progress stage-${current}">${steps.map(([key,label],i) => {
+      const at = events.find(e=>e.status===key)?.at;
+      return `<div class="step ${current>=i?'checked':''}"><span>${current>=i?icon('check'):''}</span>
+        <b>${label}</b><small>${at ? formatTime(at) : ''}</small></div>`;
+    }).join('')}</div>
+    <button id="again" class="primary">${icon('bag')}继续点餐</button>
+    <section class="panel">
+      <h2 class="row">${icon('ticket')}订单明细</h2>
+      <div>
+        ${details('用餐方式',orderName(order))}
+        ${order.items.map(item=>details(html(item.name),`${money(item.price)} × ${item.qty}　${money(item.price*item.qty)}`)).join('')}
+        ${order.note ? details('备注',order.note) : ''}
+        ${details('到店付款',money(order.total,true))}
+      </div>
+    </section>
+    <div class="row support">
+      <img src="/logo.svg" alt="" width="48" height="48">
+      <div class="grow"><b>陶仙居</b><p>鱼籽炸酱面</p></div>
+      <button id="support" aria-label="问问助手" class="circle">${icon('bot')}</button>
+      <button id="history" aria-label="我的订单" class="circle">${icon('ticket')}</button>
+    </div>
+    <section class="timeline"><div class="handle"></div>
+      ${events.slice().reverse().map(e => `<div class="row"><div><b>${formatTime(e.at)}</b><small>${formatTime(e.at,true)}</small></div>
+        <span>${icon('check')}</span><p>${descriptions[e.status]}</p></div>`).join('')}
+    </section>`;
+  $('#again').onclick = goHome;
+  $('#copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(order.number); toast('取餐号已复制'); }
+    catch { toast('取餐号 ' + order.number); }
+  };
+  $('#support').onclick = () => { goHome(); $('#ask').click(); };
+  $('#history').onclick = showOrders;
+}
+function showOrders() {
+  const here = preview?.table || table || sourceTable;
+  const rows = visibleOrders().map(o => `<button class="row receipt" data-order="${html(o.id)}">
+    ${icon('ticket')}<span class="grow">${html(o.number)}<small>${o.mode === 'takeout' ? '打包' : '堂食'} · ${formatTime(o.createdAt,true)} ${formatTime(o.createdAt)}</small></span>
+    ${money(o.total,true)}${icon('chev')}</button>`);
+  showSheet('history','我的订单',`<div class="scroll"><p class="visit-label">${html(here)} 桌 · 仅显示你本次提交的订单</p>${rows.join('') || '<div class="empty">本次点餐还没有订单，选好菜后点“去结算”。</div>'}</div>`);
+  $$('[data-order]').forEach(btn => btn.onclick = () => { closeSheet(); openOrder(btn.dataset.order); });
+}
+$('#bell').onclick = showOrders;
+function goHome() {
+  chosenOrder = null;
+  preview = null;
+  $('#orderView').hidden = true;
+  $('#orderData').replaceChildren();
+  $('#homeView').hidden = false;
+  saveVisit();
+  window.scrollTo(0,0);
+  connect();
+}
+$('#back').onclick = goHome;
+function openOrder(id, order) {
+  if (!visibleOrders().some(o=>o.id===id)) {
+    goHome();
+    toast('本次点餐没有这笔订单');
+    return;
+  }
+  memo = '';
+  $('#toast').hidden = true;
+  chosenOrder = id;
+  saveVisit();
+  $('#orderView').hidden = false;
+  $('#homeView').hidden = true;
+  $('#orderData').innerHTML = '<div class="loading">正在读取订单…</div>';
+  if (order) renderOrder(order);
+  window.scrollTo(0,0);
+  connect();
+}
+function applyMenu(data) {
+  if (data.version <= version) return;
+  const previous = dishes;
+  version = data.version;
+  dishes = data.items.filter(d=>d.active !== false);
+  if (!dishes.some(d=>d.category===filter)) filter = '';
+  const changes = new Map();
+  for (const [id,line] of cart.entries()) {
+    const dish = dishFor(id);
+    const name = previous.find(d=>d.id===id)?.name || '所选菜品';
+    if (!dish || dish.soldOut) {
+      changes.set(id, name + (dish ? '已售罄' : '已下架') + '，已移出购物袋');
+      cart.delete(id);
+    } else if (line.price !== dish.price) {
+      changes.set(id, name+'单价由 '+money(line.price)+' 改为 '+money(dish.price));
+      line.price = dish.price;
+    } else if (dish.name !== name) changes.set(id, name+'已更名为'+dish.name);
+  }
+  if (changes.size) {
+    changes.forEach((message,id) => cartChanges.set(id,message));
+    if (activeSheet !== 'checkout') toast(changeMessage());
+    else if (!submitting) $('#sheetContent .scroll').scrollTop = 0;
+  }
+  renderMenu(); renderSummary();
+  if (activeSheet === 'checkout' && !submitting) renderBag();
+  if (activeSheet === 'ask') renderChat();
+}
+let stream, checking, queued = false;
+async function sync() {
+  // A change signal arriving after the server read but before the response must
+  // trigger another read. A page/selection change invalidates the older response.
+  if (checking) { queued = true; return; }
+  const id = chosenOrder;
+  const controller = new AbortController();
+  checking = controller;
+  const timeout = setTimeout(()=>controller.abort(), 9000);
+  try {
+    const options = {cache:'no-store',signal:controller.signal};
+    const [res, resp] = await Promise.all([
+      fetch('/api/menu',options),
+      id && fetch('/api/orders/'+encodeURIComponent(id), {
+        ...options, headers:{'X-Visit-Key':preview?.visitKey || visitKey}
+      })
+    ]);
+    if (checking !== controller) return;
+    if (!res.ok) throw Error();
+    applyMenu(await res.json());
+    if (checking !== controller) return;
+    if (id) {
+      if ([401,403,404].includes(resp.status)) {
+        if (!preview) lastOrders = lastOrders.filter(o=>o.id !== id);
+        updateBell();
+        goHome();
+        toast('本次点餐没有这笔订单');
+        return;
+      }
+      if (!resp.ok) throw Error();
+      const {order} = await resp.json();
+      if (checking !== controller) return;
+      renderOrder(order);
+    }
+    $('#offline').hidden = true;
+  } catch {
+    if (checking === controller) $('#offline').hidden = false;
+  } finally {
+    clearTimeout(timeout);
+    if (checking === controller) {
+      checking = null;
+      if (queued) { queued = false; sync(); }
+    }
+  }
+}
+function disconnect() {
+  stream?.close();
+  stream = null;
+  checking?.abort();
+  checking = null;
+  queued = false;
+}
+function connect() {
+  disconnect();
+  sync();
+  if (!window.EventSource) return;
+  const source = new EventSource('/api/events?id=' + encodeURIComponent(chosenOrder || 'menu'));
+  stream = source;
+  source.addEventListener('menu',ev => {
+    if (stream !== source) return;
+    if (!chosenOrder) $('#offline').hidden = true;
+    applyMenu(JSON.parse(ev.data));
+  });
+  source.onopen = () => { if (stream === source && chosenOrder) sync(); };
+  source.addEventListener('order-changed', () => { if (stream === source && chosenOrder) sync(); });
+  source.onerror = () => { if (stream === source) sync(); };
+}
+$('#retry').onclick = connect;
+window.addEventListener('online',connect);
+window.addEventListener('offline',() => { $('#offline').hidden = false; });
+document.addEventListener('visibilitychange', () => {if (!document.hidden) connect();});
+window.addEventListener('pagehide',disconnect);
+window.addEventListener('pageshow',ev => {
+  if (!ev.persisted) return;
+  if (embedded) { connect(); return; }
+  // Returning to an earlier scan through browser history is not a reload.
+  history.replaceState(null,'');
+  location.reload();
+});
+setInterval(() => {
+  if (preview) {
+    const current = guestPreview();
+    if (current?.visitKey !== preview.visitKey || current.table !== preview.table) {
+      if (activeSheet) closeSheet();
+      goHome();
+      return;
+    }
+    preview = current;
+  }
+  if (!document.hidden && (!stream || stream.readyState !== 1 || !$('#offline').hidden)) sync();
+}, 2500);
+const initialOrder = resumed?.chosenOrder || requestedOrder;
+if (initialOrder) openOrder(initialOrder);
+else { saveVisit(); connect(); }
+})();
+

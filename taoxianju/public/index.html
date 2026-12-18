@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="referrer" content="no-referrer">
+  <title>陶仙居鱼籽炸酱面 · 扫码点单</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="stylesheet" href="/customer.css">
+  <script src="/assistant.js" defer></script>
+  <script src="/customer.js" defer></script>
+</head>
+<body>
+  <main id="app">
+    <div id="offline" role="status" hidden>网络未连接，正在重试… <button id="retry">刷新</button></div>
+    <section id="homeView">
+      <header class="shop row">
+        <img src="/logo.svg" width="41" height="41" alt="">
+        <div class="grow">
+          <h1>陶仙居鱼籽炸酱面</h1>
+          <button id="address" class="subtle" aria-label="修改用餐方式和桌号"><i data-icon="pin"></i><span id="location"></span><i data-icon="chev"></i></button>
+        </div>
+        <button class="circle" id="bell" aria-label="我的订单" title="我的订单"><i data-icon="bell"></i></button>
+      </header>
+      <section class="summary">
+        <div class="row">
+          <div class="grow">
+            <span class="hint" id="amountTitle">本单合计</span>
+            <div class="row amount"><strong id="amount">¥0.00</strong><button id="hidePrice" aria-label="隐藏金额"><i data-icon="eye"></i></button></div>
+          </div>
+          <button id="mode" class="pill">堂食<i data-icon="chev"></i></button>
+        </div>
+        <div class="row actions">
+          <button class="pill" id="ask"><i data-icon="bot"></i>问问助手</button>
+          <button class="pill" id="checkout"><i data-icon="bag"></i>去结算</button>
+        </div>
+      </section>
+      <div class="searchbar row">
+        <label for="search" aria-label="搜索菜品"><i data-icon="search"></i></label>
+        <input id="search" type="search" placeholder="搜索菜名、口味" autocomplete="off" enterkeyhint="search" maxlength="50">
+        <button id="filter" class="circle" aria-label="筛选菜品"><i data-icon="filter"></i></button>
+      </div>
+      <div id="selection" hidden></div>
+      <section id="feature">
+        <h2>招牌推荐</h2>
+        <div id="featured"><div class="loading">正在读取菜单…</div></div>
+      </section>
+      <section id="menuSection">
+        <div class="row section-title">
+          <h2 class="grow" id="menuTitle">全部菜单</h2>
+          <button id="category" class="link">分类<i data-icon="chev"></i></button>
+        </div>
+        <div id="menu"></div>
+      </section>
+      <nav class="row" aria-label="点单导航">
+        <button id="home" class="active" aria-label="首页"><i data-icon="home"></i><span>首页</span></button>
+        <button id="list" aria-label="菜单"><i data-icon="book"></i><span>菜单</span></button>
+        <button id="cart" aria-label="购物袋"><i data-icon="bag"></i><span id="cartLabel">购物袋</span><b id="badge" hidden></b></button>
+        <button id="large" aria-label="切换大字模式" aria-pressed="false"><i data-icon="large"></i><span>大字</span></button>
+      </nav>
+    </section>
+    <section id="orderView" hidden>
+      <header class="order-heading row">
+        <button id="back" aria-label="返回菜单"><i data-icon="back"></i></button>
+        <h1>订单详情</h1>
+      </header>
+      <div id="orderData" aria-live="polite"></div>
+    </section>
+  </main>
+  <div id="shade" hidden>
+    <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1">
+      <div class="handle"></div>
+      <header class="row"><h2 id="sheetTitle" class="grow"></h2><button id="close" class="circle" aria-label="关闭"><i data-icon="close"></i></button></header>
+      <div id="sheetContent"></div>
+    </section>
+  </div>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

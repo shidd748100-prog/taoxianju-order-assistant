@@ -1,0 +1,67 @@
+/* Receipt preview controls. The paper itself has no dependencies on the UI theme. */
+#receipt-preview{width:min(440px,100%);padding:0;overflow:hidden;max-width:100%;max-height:94vh;max-height:94dvh;background:#fff;color:#0a0a0a}
+#receipt-preview[open]{display:flex;flex-direction:column}
+.receipt-tools,.receipt-actions{padding:15px 20px;flex:none}
+.receipt-tools .row{justify-content:space-between;gap:10px}
+.receipt-tools h2{font-size:20px}
+#receipt-close{background:#f1f1f1;width:40px;min-height:40px;padding:0;font:26px/1 Arial}
+.receipt-sizes{display:flex;gap:5px;padding:4px;background:#f1f1f1;border-radius:24px;margin:10px 0 1px}
+.receipt-sizes button{flex:1;min-height:38px;font-size:15px}
+#receipt-preview .receipt-sizes [aria-pressed=true]{background:#080808;color:#fff}
+#receipt-body{flex:auto;min-height:0;overflow:auto;background:#e9e9e9;padding:17px 0;overscroll-behavior:contain;scrollbar-width:thin}
+#receipt-body .receipt-paper{box-shadow:0 2px 10px #00000014}
+.receipt-actions{padding-bottom:calc(15px + env(safe-area-inset-bottom))}
+.receipt-actions small{text-align:center;font-size:13px;margin-bottom:11px;color:#555}
+#receipt-print{width:100%;min-height:47px;font-size:16px}
+@media(max-height:660px){
+  .receipt-tools,.receipt-actions{padding:9px 14px}
+  .receipt-actions small{margin-bottom:6px}
+  .receipt-sizes{margin-top:5px}
+  #receipt-body{padding-block:10px}
+}
+
+/* All physical measurements apply to both the onscreen proof and the print copy. */
+.receipt-paper{
+  --font:3.1mm;--inset:4.5mm;--head:5.65mm;--lead:5.85mm;
+  --line:0.23mm dashed #131313;--pad:1.75mm;
+  width:80mm;margin:0 auto;padding:5mm var(--inset) 6mm;
+  background:#fff;color:#000;box-sizing:border-box;
+  font:normal var(--font)/1.26 Consolas,"Courier New","SimSun","Songti SC","Noto Serif CJK SC",serif;
+  font-variant-numeric:tabular-nums;letter-spacing:0;text-align:left;
+  -webkit-text-size-adjust:none;text-size-adjust:none;
+  overflow-wrap:anywhere;
+}
+.receipt-paper[data-width="58"]{width:58mm;--inset:5mm;--font:2.62mm;--head:4.55mm;--lead:4.55mm;--pad:1.5mm;padding-block:4mm 5mm}
+.receipt-paper *{box-sizing:border-box}
+.bill-intro,.bill-end,.bill-lines tr,.bill-remark{break-inside:avoid;page-break-inside:avoid}
+.bill-heading{text-align:center;line-height:1.14;font-size:var(--head);padding-bottom:var(--pad);border-bottom:var(--line)}
+.bill-info{padding-block:var(--pad);border-bottom:var(--line)}
+.bill-serial{font-size:var(--lead);line-height:1.13;margin-bottom:.6mm}
+.bill-serial span,.bill-due span:last-child{font-family:"Arial Narrow",Arial,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+.bill-id,.bill-footer time{white-space:nowrap}
+.bill-lines{border-collapse:collapse;table-layout:fixed;width:100%;font:inherit;line-height:1.34;margin-top:var(--pad);margin-bottom:var(--pad)}
+.bill-lines .bill-qty{width:3.45em}
+.bill-lines .bill-money{width:calc(var(--line-digits) * 1ch + .76em)}
+.bill-lines td,.bill-lines th{text-align:right;padding:0;vertical-align:top;font-weight:400;white-space:nowrap}
+.bill-lines th{padding-bottom:.4mm}
+.bill-lines td:first-child,.bill-lines th:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;word-break:break-all}
+.bill-remark{border-top:var(--line);padding:var(--pad) 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.bill-row{display:flex;align-items:baseline;justify-content:space-between;gap:.6mm}
+.bill-row>span:last-child{flex:none;text-align:right}
+.bill-totals,.bill-payment,.bill-footer{border-top:var(--line);padding-top:var(--pad)}
+.bill-totals,.bill-payment{padding-bottom:var(--pad)}
+.bill-due,.bill-paid{line-height:1.14;font-size:var(--lead);white-space:nowrap}
+.bill-due{border-top:var(--line);padding:var(--pad) 0}
+.bill-paid{margin-top:.8mm}
+.bill-paid span:last-child{font-size:var(--font)}
+.bill-due.bill-big{font-size:calc(var(--lead) * .82)}
+.receipt-paper[data-width="58"] .bill-lines{font-size:2.54mm}
+.receipt-paper[data-width="58"] .bill-lines .bill-qty{width:2.7em}
+.receipt-paper[data-width="58"] .bill-lines .bill-money{width:calc(var(--line-digits) * 1ch + .42em)}
+.receipt-paper[data-width="58"] .bill-id{font-size:.94em}
+@media print{
+  html,body[data-screen=kitchen]{margin:0!important;padding:0!important;background:#fff!important;overflow:visible!important;width:auto;height:auto;max-height:none}
+  body[data-screen=kitchen]>:not(#ticket),#receipt-preview[open],dialog::backdrop{display:none!important;background:none!important;backdrop-filter:none!important}
+  body[data-screen=kitchen] #ticket{display:block;width:100%;margin:0;padding:0;border:none;overflow:visible}
+  #ticket .receipt-paper{box-shadow:none;color:black;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+}
