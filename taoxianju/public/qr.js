@@ -1,4 +1,5 @@
 const $=q=>document.querySelector(q);
+$('form').addEventListener('submit', event => event.preventDefault());
 const params=new URLSearchParams(location.search);
 if(params.has('embed'))document.body.classList.add('embed');
 if(/^\d{1,3}$/.test(params.get('table')))$('#table').value=params.get('table');

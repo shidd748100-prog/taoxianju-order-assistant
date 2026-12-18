@@ -46,6 +46,11 @@ function resumeVisit() {
 }
 const resumed = resumeVisit();
 const visitKey = resumed?.visitKey || randomId(32);
+// A guest and the store console can share a browser. Never send the console's
+// session cookie, or forward a visit credential through an HTTP redirect.
+const guestFetch = (path, options) => fetch(path, {
+  ...options, credentials:'omit', mode:'same-origin', redirect:'error', cache:'no-store'
+});
 let table = resumed?.table || sourceTable;
 let mode = resumed?.mode || 'dinein', note = '', hidePrice = false;
 let dishes = [], version = null, filter = '', showAvailable = false;
@@ -367,7 +372,7 @@ async function submit() {
   const timeout = setTimeout(() => controller.abort(),10000);
   let result, error;
   try {
-    const res = await fetch('/api/orders',{
+    const res = await guestFetch('/api/orders',{
       method:'POST', headers:{'Content-Type':'application/json','X-Visit-Key':visitKey},
       body:JSON.stringify(pending), signal:controller.signal
     });
@@ -596,7 +601,7 @@ function applyMenu(data) {
 const watchId = () => chosenOrder || visibleOrders().find(o=>o.status!=='done')?.id || 'menu';
 let stream, watched, checking, queued = false;
 async function fetchOrder(id, options, key) {
-  const res = await fetch('/api/orders/'+encodeURIComponent(id), {
+  const res = await guestFetch('/api/orders/'+encodeURIComponent(id), {
     ...options, headers:{'X-Visit-Key':key}
   });
   if ([401,403,404].includes(res.status)) return {id, missing:true};
@@ -613,9 +618,9 @@ async function sync() {
   checking = controller;
   const timeout = setTimeout(()=>controller.abort(), 9000);
   try {
-    const options = {cache:'no-store',signal:controller.signal};
+    const options = {signal:controller.signal};
     const [res, ...orders] = await Promise.all([
-      fetch('/api/menu',options),
+      guestFetch('/api/menu',options),
       ...targets.map(o=>fetchOrder(o.id,options,key))
     ]);
     if (checking !== controller) return;
@@ -667,12 +672,59 @@ function disconnect() {
   checking = null;
   queued = false;
 }
-function connect() {
-  disconnect();
-  watched = watchId();
-  sync();
-  if (!window.EventSource) return;
-  const source = new EventSource('/api/events?id=' + encodeURIComponent(watched));
+// EventSource cannot send X-Visit-Key. Read the server's single-line JSON
+// events via fetch instead. Older WebViews use the polling timer below.
+function guestEvents(path, key) {
+  if (typeof window.offlineEventSource === 'function') return new window.offlineEventSource(path, key);
+  if (!window.ReadableStream || !window.TextDecoder || !('body' in Response.prototype)) return null;
+  const controller = new AbortController();
+  const source = new EventTarget();
+  let timeout;
+  source.readyState = 0;
+  source.close = () => {
+    clearTimeout(timeout);
+    source.readyState = 2;
+    controller.abort();
+  };
+  async function readEvents() {
+    const headers = {Accept:'text/event-stream'};
+    if (key) headers['X-Visit-Key'] = key;
+    timeout = setTimeout(()=>controller.abort(), 10000);
+    const res = await guestFetch(path, {headers, signal:controller.signal});
+    if (!res.ok || !/^text\/event-stream\b/i.test(res.headers.get('content-type'))) return;
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    if (stream !== source) return;
+    source.readyState = 1;
+    source.onopen?.();
+    while (stream === source) {
+      clearTimeout(timeout);
+      timeout = setTimeout(()=>controller.abort(), 45000); // Three missed heartbeats.
+      const {value, done} = await reader.read();
+      if (done || stream !== source) return;
+      buffer = (buffer + decoder.decode(value,{stream:true})).replace(/\r\n/g,'\n');
+      let end;
+      while ((end = buffer.indexOf('\n\n')) >= 0) {
+        const frame = buffer.slice(0,end);
+        buffer = buffer.slice(end+2);
+        const match = /^event: *(menu|order-changed)\ndata: *(.*)$/.exec(frame);
+        if (match) source.dispatchEvent(new MessageEvent(match[1], {data:match[2]}));
+      }
+    }
+  }
+  const ended = () => {
+    if (stream !== source) return;
+    source.close();
+    source.onerror?.();
+  };
+  readEvents().then(ended, ended);
+  return source;
+}
+function subscribe() {
+  const key = watched === 'menu' ? undefined : preview?.visitKey || visitKey;
+  const source = guestEvents('/api/events?id=' + encodeURIComponent(watched), key);
+  if (!source) return;
   stream = source;
   source.addEventListener('menu',ev => {
     if (stream !== source) return;
@@ -682,6 +734,12 @@ function connect() {
   source.onopen = () => { if (stream === source && watched !== 'menu') sync(); };
   source.addEventListener('order-changed', () => { if (stream === source) sync(); });
   source.onerror = () => { if (stream === source) sync(); };
+}
+function connect() {
+  disconnect();
+  watched = watchId();
+  sync();
+  subscribe();
 }
 $('#retry').onclick = connect;
 window.addEventListener('online',connect);
@@ -709,8 +767,11 @@ setInterval(() => {
   }
   if (document.hidden) return;
   if (watchId() !== watched) connect();
-  else if (!stream || stream.readyState !== 1 || !$('#offline').hidden ||
-    visibleOrders().some(o=>o.status!=='done' && o.id!==watched)) sync();
+  else {
+    if (stream?.readyState === 2) subscribe();
+    if (!stream || stream.readyState !== 1 || !$('#offline').hidden ||
+      visibleOrders().some(o=>o.status!=='done' && o.id!==watched)) sync();
+  }
 }, 2500);
 const initialOrder = resumed?.chosenOrder || requestedOrder;
 if (initialOrder) openOrder(initialOrder);

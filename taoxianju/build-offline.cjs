@@ -6,39 +6,24 @@ const out = path.resolve(__dirname, '..');
 const root = __dirname;
 const pub = path.join(root, 'public');
 const read = file => fs.readFileSync(path.join(pub, file), 'utf8').replace(/\r\n/g, '\n');
-const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8').replace(/\r\n/g, '\n');
+const {createDomain} = require('./lib/domain');
+const {createService} = require('./lib/service');
 const escapeJS = obj => JSON.stringify(obj).replace(/</g, '\\u003c');
 const img = (file, mime) => 'data:image/' + mime + ';base64,' + fs.readFileSync(path.join(pub, file)).toString('base64');
 const logo = img('logo.svg', 'svg+xml');
 const announcement = 'data:audio/wav;base64,'+fs.readFileSync(path.join(pub,'new-order.wav')).toString('base64');
 const images = { '/logo.svg': logo };
-for (const name of fs.readdirSync(path.join(pub, 'images'))) {
-  const ext = /\.(webp|png|jpe?g)$/i.exec(name)?.[1]?.toLowerCase();
-  if (ext) images['/images/'+name] = img('images/'+name, ext === 'jpg' ? 'jpeg' : ext);
+// Build from named examples only. Never scan the store or bundle additional photos.
+for (const {image} of createDomain().initialData().menu) {
+  images[image] = img(image.slice(1), 'webp');
 }
-function slice(from, to) {
-  const start = server.indexOf(from);
-  const end = server.indexOf(to, start + 1);
-  if (start === -1 || end === -1) throw new Error('server.js updated. Missing code between ' + from + ' and ' + to);
-  return server.slice(start, end);
-}
-
-// Reuse the server's menu data, validation, integer arithmetic, order history and edit logic.
-const core = [
-  slice('const STEPS = ', 'const SESSION_TTL'),
-  slice('const stamp = ', 'const loopback = '),
-  slice('const plainObject = ', '// 每次更新'),
-  slice('function fail(', 'function json('),
-  slice('function field(', 'function addresses(')
-].join('\n');
-const routes = [
-  slice("    if (method === 'GET' && route === '/api/menu')", "    if (method === 'POST' && route === '/api/login')"),
-  slice("    if (route.startsWith('/api/admin/'))", '  const server = http.createServer')
-].join('\n').replace(/\n  \}\s*$/, '');
+const core = createDomain.toString() + '\n' + createService.toString();
 
 function initOffline(pages, images) {
   const makeToken = () => [...crypto.getRandomValues(new Uint8Array(20))].map(n=>n.toString(16).padStart(2,'0')).join('');
   /* CORE */
+  const domain = createDomain(makeToken);
+  const {initialData, decodeImageData, fail} = domain;
   // Uploaded photos are kept in this window only. Rebuilding the demo does
   // not copy business data or photos from a running restaurant installation.
   const store = {
@@ -62,23 +47,35 @@ function initOffline(pages, images) {
     const payload = JSON.stringify(data);
     queueMicrotask(() => { if (c.readyState === 1) c.dispatchEvent(new MessageEvent(event,{data:payload})); });
   };
+  let key = true;
   const publishOrder = order => {
     for (const c of clients) {
-      if (c.id === null && key) emit(c, 'order', {order});
+      if (c.kitchen && key) emit(c, 'order', {order});
       else if (c.id === order.id) emit(c, 'order-changed', {});
     }
   };
+  const service = createService(store, domain, {
+    authenticated: session => key && session === true, publishOrder,
+    publishMenu: snapshot => { for (const c of clients) emit(c, 'menu', snapshot); }
+  });
   class InPageStream extends EventTarget {
-    constructor(path) {
+    constructor(path, secret) {
       super();
-      this.id = new URL(path, 'http://localhost').searchParams.get('id');
+      const url = new URL(path, 'http://localhost');
+      this.staff = url.pathname === '/api/admin/events';
+      if (this.staff) service.requireStaff(key);
+      this.kitchen = this.staff && url.searchParams.get('scope') !== 'menu';
+      this.id = this.staff ? null : url.searchParams.get('id');
+      if (this.id && this.id !== 'menu') {
+        service.ownedOrder(this.id, requestVisitHash({headers:{'X-Visit-Key':secret}}));
+      }
       clients.add(this);
       this.readyState = 0;
       queueMicrotask(() => {
         if(this.readyState === 2) return;
         this.readyState = 1;
         this.onopen?.();
-        emit(this,'menu',publicMenu(store));
+        emit(this,'menu',service.menu());
       });
     }
     close() { this.readyState = 2; clients.delete(this); }
@@ -94,17 +91,22 @@ function initOffline(pages, images) {
     if (!visits.has(secret)) visits.set(secret, makeToken());
     return visits.get(secret);
   }
-  let key = true;
   async function request(path, req = {}) {
     const method = req.method || 'GET', route = new URL(path, 'http://localhost').pathname, res = null;
     try {
       if(route === '/api/info') return json(res, { demo: true, loggedIn:key, url:'', urls:[] });
       if(route === '/api/login') {
-        if(readBody(req).pin !== '1234') fail(401,'INVALID_PIN','管理码有误');
+        if(readBody(req).demo !== true) fail(401,'LOCAL_ONLY','请通过演示入口进入');
         key = true; return json(res, { loggedIn:key });
       }
-      if(route === '/api/logout') { key = false; return json(res,{ loggedIn:key }); }
-      /* ROUTES */
+      if(route === '/api/logout') {
+        key = false;
+        for (const c of clients) if (c.staff) { emit(c,'logout',{}); queueMicrotask(()=>c.close()); }
+        return json(res,{ loggedIn:key });
+      }
+      const result = await service.dispatch({method, route, session:req.credentials === 'omit' ? false : key,
+        read:()=>readBody(req), visit:()=>requestVisitHash(req)});
+      return json(res,result.data,result.status);
     } catch (err) {
       if (err.status) return json(res,err.data,err.status);
       throw err;
@@ -129,7 +131,7 @@ function inline(doc) {
 function scene(name, files) {
   const bridge = [
     'window.fetch = parent.offlineDemo.request;',
-    'window.EventSource = class extends parent.offlineDemo.InPageStream { constructor(path) { super(path); window.addEventListener("pagehide",()=>this.close(),{once:true}); } };'
+    'window.EventSource = window.offlineEventSource = class extends parent.offlineDemo.InPageStream { constructor(path,key) { super(path,key); window.addEventListener("pagehide",()=>this.close(),{once:true}); } };'
   ].join('\n');
   const scripts = [bridge, ...files.map(file=>read(file)
     .replaceAll('/new-order.wav', announcement)
@@ -148,7 +150,7 @@ const pages = {
   '/kitchen':scene('kitchen.html',['receipt.js','staff.js']),
   '/admin':scene('admin.html',['staff.js'])
 };
-const boot = '('+initOffline.toString().replace('/* CORE */',()=>core).replace('/* ROUTES */',()=>routes)+')('+escapeJS(pages)+','+escapeJS(images)+');\n';
+const boot = '('+initOffline.toString().replace('/* CORE */',()=>core)+')('+escapeJS(pages)+','+escapeJS(images)+');\n';
 const controller = read('demo.js')
   .replace(/^.*#qrFrame.*$/gm, () => '$("#qr").onclick=()=>{if(confirm("将清除本次演示的订单和菜单修改，重新开始吗？"))location.reload()};')
   .replace('frame.src=url','window.displayOffline(frame,url)');

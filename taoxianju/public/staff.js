@@ -85,12 +85,15 @@
     } finally { clearTimeout(timeout); }
   }
 
-  function showLogin(demo = false) {
+  let localDemo = false;
+  function showLogin(demo = localDemo) {
+    localDemo = demo;
     active = false;
     ++epoch;
     events?.close();
     clearInterval(timer);
     if (sheet.open) sheet.close();
+    sheet.replaceChildren();
     version = -1;
     records = [];
     if (kitchen) {
@@ -102,9 +105,8 @@
       <p>陶仙居鱼籽炸酱面</p>
       <h1>${title}</h1>
       <form id="login">
-        <label for="pin">店主管理码</label>
-        <input id="pin" type="password" required autocomplete="current-password" maxlength="128" placeholder="请输入管理码" ${demo?'inputmode="numeric"':''}>
-        ${demo?'<p class="hint">本机演示管理码为 1234</p>':''}
+        ${demo ? '<p class="hint">本机演示模式，仅此电脑可进入后台。</p>' :
+          '<label for="pin">店主管理码</label><input id="pin" type="password" required autocomplete="off" maxlength="12" inputmode="numeric" placeholder="请输入管理码">'}
         <p role="alert" class="error"></p>
         <button class="solid" type="submit">进入${title} ${icon('arrow')}</button>
       </form>
@@ -114,7 +116,9 @@
       const form = e.currentTarget;
       form.querySelector('button').disabled = true;
       try {
-        await request('login','POST',{pin:$('#pin').value});
+        const signIn = request('login','POST',demo ? {demo:true} : {pin:$('#pin').value});
+        if (!demo) $('#pin').value = '';
+        await signIn;
         openPanel();
         notifyTabs('login');
       } catch (err) {
@@ -139,6 +143,7 @@
   async function start() {
     try {
       const info = await request('info');
+      localDemo = !!info.demo;
       if (info.loggedIn) { if (!active) openPanel(); }
       else showLogin(info.demo);
     } catch (err) {
@@ -206,7 +211,10 @@
     streamed = false;
     refresh();
     if (window.EventSource) {
-      events = new EventSource('/api/events');
+      events = new EventSource(kitchen ? '/api/admin/events' : '/api/admin/events?scope=menu');
+      events.addEventListener('logout', () => {
+        if (session === epoch) showLogin();
+      });
       events.onopen = () => {
         if (session !== epoch) return;
         streamed = true;

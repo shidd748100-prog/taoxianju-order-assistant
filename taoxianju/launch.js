@@ -34,8 +34,7 @@ async function launch() {
   console.log('打印桌码  ' + origin + '/qr.html');
   console.log('店主后台  ' + origin + '/admin');
   console.log('后厨看板  ' + origin + '/kitchen');
-  if (process.env.ADMIN_PIN) console.log('登录请使用你设置的店主管理码。');
-  else console.log('本机演示管理码 1234，其他设备仅可点单。');
+  console.log('未设置管理码时，仅运行服务的电脑可进入后台。');
   if (local === '127.0.0.1' || local === '::1') {
     try {
       const response = await fetch(origin + '/api/info', { signal: AbortSignal.timeout(3000) });

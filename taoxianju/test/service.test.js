@@ -54,18 +54,21 @@ async function open(t) {
     if (response.headers.has('set-cookie')) cookie = response.headers.get('set-cookie').split(';')[0];
     return data;
   }
-  const login = () => api('login', 'POST', { pin: '1234' });
+  const login = () => api('login', 'POST', { demo: true });
   const submit = (fields = {}, expected = 201, visit = visitKey) => api('orders', 'POST', {
     mode: 'dinein', table: '03', note: '少葱', requestId: 'unique-test-id',
     items: [{ id: 'roe', price: 2600, qty: 2 }, { id: 'plum', price: 600, qty: 1 }],
     ...fields
   }, expected, true, visit);
-  async function stream(scope, asStaff = scope === undefined) {
+  async function stream(scope, asStaff = scope === undefined, visit = visitKey) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     t.after(() => { clearTimeout(timer); controller.abort(); });
-    const response = await fetch(base + '/api/events' + (scope === undefined ? '' : '?id=' + encodeURIComponent(scope)), {
-      headers: cookie && asStaff ? { Cookie: cookie } : {},
+    const endpoint = scope === undefined && asStaff ? '/api/admin/events' : '/api/events';
+    const headers = cookie && asStaff ? { Cookie: cookie } : {};
+    if (scope && scope !== 'menu' && visit) headers['X-Visit-Key'] = visit;
+    const response = await fetch(base + endpoint + (scope === undefined ? '' : '?id=' + encodeURIComponent(scope)), {
+      headers,
       signal: controller.signal
     });
     assert.equal(response.status, 200);
@@ -217,12 +220,21 @@ test('旧订单未绑定顾客凭证，保留在后台，不能由新顾客认�
   assert.equal(Object.hasOwn(updated.orders[0], 'visitHash'), false);
 });
 
-test('即使已登录，带 id 的消息流也不下发订单内容，首次连接不透露订单存在与否', async t => {
-  const { api, submit, login, stream } = await open(t);
+test('顾客订阅必须核对归属，后台会话不能换取他人的订单提醒', async t => {
+  const { api, submit, login, stream, base } = await open(t);
+  await api('admin/events', 'GET', undefined, 401);
   await login();
   const { order } = await submit();
+  await api('events?id=' + order.id, 'GET', undefined, 401);
+  await api('admin/events?id=' + order.id, 'GET', undefined, 400);
+  const headers = { 'X-Visit-Key': randomBytes(32).toString('hex') };
+  for (const id of [order.id, 'unknown']) {
+    const denied = await fetch(base + '/api/events?id=' + id, {headers, signal:AbortSignal.timeout(2000)});
+    assert.equal(denied.status, 404);
+    assert.deepEqual(await denied.json(), {code:'NOT_FOUND', error:'找不到该订单'});
+  }
   const observers = await Promise.all([
-    stream('menu', true), stream('', true), stream('unknown', true), stream(undefined, false)
+    stream('menu', true), stream('', true), stream(undefined, false)
   ]);
   const watchers = await Promise.all([stream(order.id), stream(order.id, true)]);
   const all = [...observers, ...watchers];
@@ -332,20 +344,26 @@ test('新增和编辑菜品上传照片，前端只接收图片地址，去重�
   assert.equal(fs.readFileSync(path.join(directory, 'store.json'), 'utf8').includes(jpegPrefix), false);
   await env.restart();
   assert.equal((await api('menu')).items.at(-1).image, item.image);
-  for (const [address, sample] of [[url,sampleA],[item.image,sampleB]]) {
-    const photo = await fetch(env.base + address);
-    assert.equal(photo.status, 200);
-    assert.equal(photo.headers.get('content-type'), 'image/jpeg');
-    assert.equal(photo.headers.get('x-content-type-options'), 'nosniff');
-    assert.equal(photo.headers.get('cross-origin-resource-policy'), 'same-origin');
-    assert.match(photo.headers.get('content-security-policy'), /default-src 'none'/);
-    assert.deepEqual(Buffer.from(await photo.arrayBuffer()), Buffer.from(sample, 'base64'));
-    const head = await fetch(env.base + address, { method: 'HEAD' });
-    assert.equal(head.status, 200);
-    assert.equal(await head.text(), '');
-    assert.equal(Number(head.headers.get('content-length')), Buffer.from(sample,'base64').length);
-  }
+  // 换图后老文件保留用于恢复，但不再经网页发布。
+  assert.equal((await fetch(env.base + url)).status, 404);
+  const photo = await fetch(env.base + item.image);
+  assert.equal(photo.status, 200);
+  assert.equal(photo.headers.get('content-type'), 'image/jpeg');
+  assert.equal(photo.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(photo.headers.get('cross-origin-resource-policy'), 'same-origin');
+  assert.match(photo.headers.get('cache-control'), /no-store/);
+  assert.match(photo.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.deepEqual(Buffer.from(await photo.arrayBuffer()), Buffer.from(sampleB, 'base64'));
+  const head = await fetch(env.base + item.image, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+  assert.equal(Number(head.headers.get('content-length')), Buffer.from(sampleB,'base64').length);
   assert.equal((await fetch(env.base + '/data/uploads/' + path.basename(url))).status, 404);
+  await login();
+  await api(patch,'PATCH',{ active:false });
+  assert.equal((await fetch(env.base + item.image)).status, 404);
+  await api(patch,'PATCH',{ image:url, active:true });
+  assert.deepEqual(Buffer.from(await (await fetch(env.base+url)).arrayBuffer()), Buffer.from(sampleA,'base64'));
 });
 
 test('鉴权、版本和菜单字段通过后才写照片，拒绝伪造、超限、截断及冲突上传', async t => {

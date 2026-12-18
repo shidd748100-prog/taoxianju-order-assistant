@@ -45,7 +45,7 @@ mobile.addEventListener('change',()=>select(mobile.matches?'guest':current));
 async function start(){
   try{
     const {demo,loggedIn}=await (await fetch('/api/info')).json();
-    if(demo&&!loggedIn)await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:'1234'})});
+    if(demo&&!loggedIn)await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({demo:true})});
   }catch{notify('暂时无法连接点单服务')}
   loadFrame($("#guest"),'/?table='+tableNo);
   await change('kitchen');
