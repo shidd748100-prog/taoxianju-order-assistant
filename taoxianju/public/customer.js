@@ -57,7 +57,10 @@ const visitKey = resumed?.visitKey || randomId(32);
 // A guest and the store console can share a browser. Never send the console's
 // session cookie, or forward a visit credential through an HTTP redirect.
 const guestFetch = (path, options) => fetch(path, {
-  ...options, credentials:'omit', mode:'same-origin', redirect:'error', cache:'no-store'
+  ...options, credentials:'omit', mode:'same-origin', redirect:'error', cache:'no-store',
+  // With no-referrer WebKit may send Origin: null on a same-origin POST.
+  // Only disclose the shop origin, never the table query or the order URL.
+  referrerPolicy:options?.method === 'POST' ? 'origin' : 'no-referrer'
 });
 let table = tableNumber(resumed?.table) || sourceTable;
 let tableState = 'checking', tableRequest;
@@ -166,7 +169,8 @@ function showSheet(key, title, markup) {
 function closeSheet() {
   if (submitting) return;
   modeDraft = null;
-  const changedScope = activeSheet === 'mode' || activeSheet === 'checkout';
+  // A successful checkout opens the detail view, which subscribes to the order.
+  const changedScope = activeSheet === 'mode';
   activeSheet = '';
   if ('speechSynthesis' in window) speechSynthesis.cancel();
   $('#shade').hidden = true;
@@ -494,7 +498,9 @@ async function submit() {
       body:JSON.stringify(pending), signal:controller.signal
     });
     result = await res.json();
-    if (!res.ok) error = result.error || '订单提交失败，请重试';
+    if (!res.ok) error = result.code === 'BAD_ORIGIN'
+      ? '页面来源无法确认，订单未提交。请刷新本页或重新扫桌码。'
+      : result.error || '订单提交失败，请重试';
     pending = null;
   } catch {
     error = '未收到订单回执，请重试';
@@ -846,8 +852,9 @@ function guestEvents(path, key) {
   }
   const ended = () => {
     if (stream !== source) return;
+    // WebKit may cancel the stream just before pagehide. The recovery timer
+    // reconnects and syncs on the next tick if the page is still visible.
     source.close();
-    source.onerror?.();
   };
   readEvents().then(ended, ended);
   return source;
@@ -869,7 +876,6 @@ function subscribe() {
   };
   source.addEventListener('tables-changed', () => { if (stream === source) refreshTables(); });
   source.addEventListener('order-changed', () => { if (stream === source) sync(); });
-  source.onerror = () => { if (stream === source) sync(); };
 }
 function connect() {
   disconnect();
