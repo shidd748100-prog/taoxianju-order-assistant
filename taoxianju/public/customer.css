@@ -1,6 +1,5 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{font:16px/1.42 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;--gray:#f6f6f6;--cool:#f0f2f9;--muted:#68686c;--accent:#2267c8;--ink:#070707;--pad:16px;color:var(--ink);background:#ebebeb;-webkit-text-size-adjust:100%}
-:root.large{font-size:20px}
 body{margin:0 auto;background:#fff;max-width:520px;min-height:100vh;min-height:100dvh;overflow-wrap:anywhere}
 body.locked{overflow:hidden}
 body::-webkit-scrollbar,.scroll::-webkit-scrollbar,.examples::-webkit-scrollbar{display:none}
@@ -22,14 +21,14 @@ img{display:block;object-fit:cover}
 .circle{border-radius:50%;display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;flex-shrink:0}
 .pill,.chips button,.examples button{border-radius:99px;padding:0 14px;min-height:42px;gap:6px;background:#f4f4f4;color:#090909;font-weight:500;font-size:.92rem}
 #app{padding:calc(16px + env(safe-area-inset-top)) var(--pad) env(safe-area-inset-bottom)}
-#homeView{padding-bottom:calc(94px + env(safe-area-inset-bottom))}
+#homeView,#ordersView,#orderView{padding-bottom:94px}
 .shop{gap:8px;margin-bottom:32px;min-height:42px}
 .shop h1{font-size:.98rem;letter-spacing:.01em}
 .subtle{color:var(--muted);display:flex;justify-content:flex-start;gap:3px;font-size:.765rem;margin-top:2px;position:relative;text-align:left}
 .subtle:after{content:'';position:absolute;inset:-12px}
 .subtle svg{width:.9rem;height:.9rem}
 #bell{position:relative;background:#f6f6f6;box-shadow:0 5px 12px #0000000c}
-#bell.has-orders:after{content:'';position:absolute;top:10px;right:11px;width:8px;height:8px;background:#ff6337;border-radius:50%}
+#bell.has-unread:after{content:'';position:absolute;top:7px;right:8px;width:9px;height:9px;background:#ff6337;border:2px solid #f6f6f6;border-radius:50%}
 .summary{display:flex;flex-direction:column;justify-content:space-between;min-height:178px;background:#000;color:white;border-radius:25px;padding:16px;gap:20px}
 .summary>.row:first-child{align-items:flex-start}
 .hint{font-size:.815rem}
@@ -90,8 +89,10 @@ nav button{flex:1;height:55px;position:relative;border-radius:99px;color:#49494b
 nav svg{width:24px;height:24px;stroke-width:1.4}
 nav .active{background:black;color:white;flex:1.42;padding:0 10px}
 nav #home.active svg{fill:#fff;--cut:#000}
-nav button:not(.active) span{display:none}
-nav button[aria-pressed=true]{color:var(--accent)}
+nav button:not(.active):not(#orders) span{display:none}
+nav #orders{gap:4px;white-space:nowrap}
+nav #orders:not(.active){flex:1.26}
+nav .active{min-width:max-content}
 #badge{position:absolute;top:-4px;right:0;min-width:21px;background:#f6632d;color:white;font-weight:600;border-radius:17px;font-size:.74rem;padding:2px 5px}
 #offline{background:#fff1e5;padding:12px;border-radius:14px;margin-bottom:12px}
 #retry{font-weight:bold}
@@ -134,13 +135,32 @@ nav button[aria-pressed=true]{color:var(--accent)}
 #chatForm{border-radius:99px;border:1px solid #cfcfcf;padding:4px 4px 4px 16px;gap:8px}
 #question{font-size:max(16px,1rem);flex:1;min-height:42px;outline:none}
 #chatForm:focus-within{border-color:#111}
-.visit-label{font-size:.88rem;color:#454951;background:var(--cool);padding:10px 13px;border-radius:14px;margin-bottom:4px}
-.receipt{width:100%;text-align:left;gap:12px;border-bottom:1px solid #eee;padding:12px 0}
-.receipt small,.timeline small{display:block;color:var(--muted);font-size:.8rem;margin-top:3px}
-.receipt svg:last-child{rotate:-90deg}
+.visit-label{font-size:.88rem;text-align:center;margin:3px 0 24px}
+.receipt{display:block;width:100%;text-align:left;padding:17px 18px 13px;background:var(--gray);border-radius:22px;margin-bottom:14px}
+.receipt-head{gap:7px;font-size:1.18rem}
+.receipt-head .status{font-size:.84rem;font-weight:600;padding:5px 12px;border-radius:30px;color:var(--accent);background:#e3ecfa}
+.receipt-head .ready{color:#fff;background:#111}
+.receipt-head .done{color:#535458;background:#e9e9ea}
+.receipt small,.timeline small{display:block;color:var(--muted);font-size:.82rem;margin-top:4px}
+.receipt-body{margin:16px 0 12px;gap:12px;font-size:.96rem}
+.receipt-body b{font-size:1.1rem}
+.receipt-foot{font-size:.86rem;gap:4px;padding-top:11px;border-top:1px solid #dedede}
+.receipt-foot .grow{color:var(--muted)}
+.receipt-foot svg{transform:rotate(-90deg);width:16px;height:16px}
+.orders-empty{min-height:55vh;gap:8px;text-align:center}
+.orders-empty h2{color:var(--ink);font-size:1.12rem}
+.orders-empty .circle{background:var(--gray);color:var(--ink);width:70px;height:70px;margin-bottom:10px}
+.orders-empty svg{width:32px;height:32px}
+.orders-empty .primary{max-width:180px;margin-top:18px;border-radius:99px}
+.notification{padding:16px 0;gap:12px;align-items:flex-start}
+.notification+.notification{border-top:1px solid #eee}
+.notification .circle{background:var(--gray)}
+.notification:first-child .circle{color:#fff;background:#111}
+.notification time{font-size:.85rem;color:var(--muted)}
+.notification p{margin-top:4px;font-size:.91rem}
 .order-heading{position:relative;min-height:40px;justify-content:center}
-.order-heading h1{font-size:.98rem}
-#back{position:absolute;left:-10px;width:43px;height:43px}
+.order-heading h1{font-size:1.08rem}
+.order-heading button{position:absolute;left:0;width:43px;height:43px;background:var(--gray);border-radius:50%}
 .order-number{margin:21px 0 24px;gap:15px}
 .order-number .circle{width:47px;height:47px;background:var(--cool)}
 .order-number .circle svg{fill:black;stroke:white;width:26px;height:26px}
@@ -179,16 +199,6 @@ nav button[aria-pressed=true]{color:var(--accent)}
 .timeline svg{width:13px;height:13px}
 .timeline p{font-size:.82rem;color:#151515}
 .timeline .row:not(:last-child):before{content:'';position:absolute;left:calc(3.5rem + 24px);top:24px;bottom:-6px;border-left:1px dashed #8b8b8b}
-.large .dish{grid-template-columns:30% minmax(0,1fr)}
-.large .dish .photo{grid-row:auto}
-.large .featured{grid-template-columns:minmax(0,1fr) 40%}
-.large .featured .photo{grid-row:1}
-.large .buy{grid-column:1/-1}
-.large .stepper .circle{width:44px;height:44px}
-.large .actions .pill{font-size:.85rem}
-.large nav{width:min(92%,380px)}
-.large .line{flex-wrap:wrap}
-.large .line .grow{min-width:110px}
 @media(max-width:380px){
   :root{--pad:12px}
   .actions{gap:8px}
@@ -198,7 +208,6 @@ nav button[aria-pressed=true]{color:var(--accent)}
   nav{width:90%}
   .stepper{gap:4px}
   .summary{padding:14px}
-  .large .actions svg{display:none}
 }
 @media(max-width:350px){
   .actions .pill{font-size:.89rem}

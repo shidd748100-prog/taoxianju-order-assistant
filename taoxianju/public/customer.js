@@ -17,7 +17,6 @@ const icons = {
   filter:'<path d="M2 5h20M6 12h12m-8 7h4"/>',
   home:'<path d="M3 10 10 3a3 3 0 0 1 4 0l7 7v9a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3Z"/><path d="M10 18h4" stroke="var(--cut, currentColor)"/>',
   book:'<rect x="4" y="2" width="16" height="20" rx="3"/><path d="M4 18h16M8 7h8m-8 4h5M7 2v16"/>',
-  large:'<circle cx="12" cy="12" r="10.5"/><path d="m6 16 3.5-9 3.5 9m-6-2.8h5M14 10h5m-2.5-2.5v5"/>',
   close:'<path d="m6 6 12 12M6 18 18 6"/>',
   back:'<path d="M21 12H3m7-7-7 7 7 7"/>',
   plus:'<path d="M5 12h14M12 5v14"/>',
@@ -31,12 +30,6 @@ const icons = {
 };
 const icon = key => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[key]}</svg>`;
 $$('[data-icon]').forEach(node => {node.outerHTML = icon(node.dataset.icon);});
-function store(key, value) {
-  try { localStorage.setItem('txj.' + key, JSON.stringify(value)); } catch { /* WebView privacy mode */ }
-}
-function read(key, fallback) {
-  try { return JSON.parse(localStorage.getItem('txj.' + key)) ?? fallback; } catch { return fallback; }
-}
 const params = new URLSearchParams(location.search);
 const sourceTable = (params.get('table') || '01').trim().slice(0, 16) || '01';
 const embedded = window.parent !== window;
@@ -67,16 +60,21 @@ function ownOrders() {
 function saveVisit() {
   if (embedded) return;
   try {
-    history.replaceState({txjVisit:{visitKey, sourceTable, table, mode, orders:lastOrders, chosenOrder}}, '');
+    const onOrders = !$('#ordersView').hidden;
+    history.replaceState({txjVisit:{visitKey, sourceTable, table, mode, orders:lastOrders, chosenOrder, onOrders}}, '');
   } catch { /* Keep the visit in memory if the browser blocks history writes. */ }
 }
 function updateBell() {
-  $('#bell').classList.toggle('has-orders', ownOrders().length > 0);
+  const unread = ownOrders().some(o => o.status && o.status !== o.seenStatus);
+  $('#bell').classList.toggle('has-unread', unread);
+  $('#bell').setAttribute('aria-label',unread ? '订单通知，有未读消息' : '订单通知');
 }
 // The demo's preview reads an isolated copy. No cross-origin messaging or writes
 // to sibling frames, and no query parameter ever carries the credential.
 if (embedded && window.frameElement) {
-  window.txjVisitSnapshot = () => ({visitKey, table, orders:ownOrders().map(order=>({...order}))});
+  window.txjVisitSnapshot = () => ({visitKey, table, orders:ownOrders().map(order=>({
+    ...order, history:order.history?.map(e=>({...e}))
+  }))});
 }
 function guestPreview() {
   if (!embedded || !requestedOrder) return null;
@@ -89,11 +87,16 @@ function guestPreview() {
 }
 let preview = guestPreview();
 const visibleOrders = () => preview ? preview.orders : ownOrders();
-function rememberOrder(order, originTable) {
-  const summary = {
+function orderSummary(order, originTable) {
+  return {
     id:order.id, number:order.number, createdAt:order.createdAt, total:order.total,
-    mode:order.mode, table:order.mode === 'dinein' ? order.table : originTable
+    mode:order.mode, table:order.mode === 'dinein' ? order.table : originTable,
+    status:order.status, history:order.history, qty:order.items.reduce((sum,item)=>sum+item.qty,0),
+    dishes:order.items.slice(0,2).map(i=>i.name).join('、') + (order.items.length>2?'等':'')
   };
+}
+function rememberOrder(order, originTable) {
+  const summary = orderSummary(order, originTable);
   table = summary.table;
   mode = summary.mode;
   lastOrders = [summary,...lastOrders.filter(o=>o.id!==order.id)];
@@ -114,20 +117,14 @@ function toast(message) {
 }
 function scrollTop() { window.scrollTo({top:0,behavior:reduced?'auto':'smooth'}); }
 function scrollMenu() { $('.searchbar').scrollIntoView({block:'start',behavior:reduced?'auto':'smooth'}); }
-function large(on) {
-  document.documentElement.classList.toggle('large', on);
-  $('#large').setAttribute('aria-pressed',on);
-  store('large', on);
-}
-large(read('large', false));
-$('#large').onclick = () => {
-  const on = !document.documentElement.classList.contains('large');
-  large(on);
-  toast(on ? '已开启大字模式' : '已恢复标准字号');
-};
 function updateNav() {
-  const active = cart.size ? 'cart' : $('.searchbar').getBoundingClientRect().top < 75 ? 'list' : 'home';
-  $$('nav button').forEach(btn => btn.classList.toggle('active',btn.id === active));
+  const active = $('#homeView').hidden ? 'orders' : cart.size ? 'cart' :
+    $('.searchbar').getBoundingClientRect().top < 75 ? 'list' : 'home';
+  $$('nav button').forEach(btn => {
+    btn.classList.toggle('active',btn.id === active);
+    if (btn.id === active) btn.setAttribute('aria-current','page');
+    else btn.removeAttribute('aria-current');
+  });
 }
 window.addEventListener('scroll',updateNav,{passive:true});
 function clearFilter() {
@@ -135,8 +132,8 @@ function clearFilter() {
   $('#search').value = '';
   renderMenu();
 }
-$('#home').onclick = () => { clearFilter(); scrollTop(); };
-$('#list').onclick = () => { clearFilter(); scrollMenu(); };
+$('#home').onclick = () => { if ($('#homeView').hidden) goHome(); clearFilter(); scrollTop(); };
+$('#list').onclick = () => { if ($('#homeView').hidden) goHome(); clearFilter(); scrollMenu(); };
 function showSheet(key, title, markup) {
   if (!activeSheet) restoreFocus = document.activeElement;
   activeSheet = key;
@@ -157,7 +154,7 @@ function closeSheet() {
     modeDraft = null;
     updateMode();
   }
-  if (activeSheet === 'mode' || activeSheet === 'checkout') saveVisit();
+  const changedScope = activeSheet === 'mode' || activeSheet === 'checkout';
   activeSheet = '';
   if ('speechSynthesis' in window) speechSynthesis.cancel();
   $('#shade').hidden = true;
@@ -165,6 +162,10 @@ function closeSheet() {
   document.body.classList.remove('locked');
   $('#app').inert = false;
   restoreFocus?.focus({preventScroll:true});
+  if (changedScope) {
+    saveVisit();
+    if (watchId() !== watched) connect();
+  }
 }
 $('#close').onclick = closeSheet;
 $('#shade').onclick = ev => { if(ev.target === $('#shade')) closeSheet(); };
@@ -347,7 +348,8 @@ function checkout() {
   }
   $('#submitOrder').onclick = submit;
 }
-$('#checkout').onclick = $('#cart').onclick = checkout;
+$('#checkout').onclick = checkout;
+$('#cart').onclick = () => { if ($('#homeView').hidden) goHome(); checkout(); };
 function randomId(bytes=16) {
   return [...crypto.getRandomValues(new Uint8Array(bytes))].map(x => x.toString(16).padStart(2,'0')).join('');
 }
@@ -488,26 +490,68 @@ function renderOrder(order) {
   $('#support').onclick = () => { goHome(); $('#ask').click(); };
   $('#history').onclick = showOrders;
 }
-function showOrders() {
+function renderOrders() {
   const here = preview?.table || table || sourceTable;
-  const rows = visibleOrders().map(o => `<button class="row receipt" data-order="${html(o.id)}">
-    ${icon('ticket')}<span class="grow">${html(o.number)}<small>${o.mode === 'takeout' ? '打包' : '堂食'} · ${formatTime(o.createdAt,true)} ${formatTime(o.createdAt)}</small></span>
-    ${money(o.total,true)}${icon('chev')}</button>`);
-  showSheet('history','我的订单',`<div class="scroll"><p class="visit-label">${html(here)} 桌 · 仅显示你本次提交的订单</p>${rows.join('') || '<div class="empty">本次点餐还没有订单，选好菜后点“去结算”。</div>'}</div>`);
-  $$('[data-order]').forEach(btn => btn.onclick = () => { closeSheet(); openOrder(btn.dataset.order); });
+  const rows = visibleOrders().map(o => `<button class="receipt" data-order="${html(o.id)}">
+    <span class="row receipt-head">${icon('ticket')}<strong class="grow">${html(o.number)}</strong>
+      <span class="status ${html(o.status)}">${states[o.status] || '更新中'}</span></span>
+    <small>${html(orderName(o))}　${formatTime(o.createdAt,true)} ${formatTime(o.createdAt)}</small>
+    <span class="row receipt-body"><span class="grow">${html(o.dishes)}</span><b>${money(o.total,true)}</b></span>
+    <span class="row receipt-foot"><span class="grow">${o.qty ? '共 '+o.qty+' 份' : ''}</span>查看详情${icon('chev')}</span>
+  </button>`);
+  $('#ordersData').innerHTML = rows.length
+    ? `<p class="visit-label">${html(here)} 桌 · 仅显示你本次提交的订单</p>${rows.join('')}`
+    : `<div class="empty orders-empty"><span class="circle">${icon('ticket')}</span>
+      <h2>本次还没有订单</h2><p>下单后可以在这里查看明细和进度</p>
+      <button class="primary" id="startOrdering">去点餐</button></div>`;
 }
-$('#bell').onclick = showOrders;
-function goHome() {
-  chosenOrder = null;
-  preview = null;
-  $('#orderView').hidden = true;
-  $('#orderData').replaceChildren();
-  $('#homeView').hidden = false;
+$('#ordersData').onclick = ev => {
+  const target = ev.target.closest('[data-order]');
+  if (target) openOrder(target.dataset.order);
+  else if (ev.target.closest('#startOrdering')) goHome();
+};
+function renderNotifications() {
+  const orders = ownOrders();
+  const events = orders.flatMap(o => (o.history || []).map(e => ({...e, number:o.number})))
+    .sort((a,b) => new Date(b.at) - new Date(a.at));
+  $('#notices').innerHTML = events.map(e => `<div class="row notification">
+    <span class="circle">${icon(e.status==='ready'?'bell':'check')}</span>
+    <div class="grow"><div class="row"><b class="grow">${html(e.number)} · ${states[e.status]}</b>
+      <time>${formatTime(e.at)}</time></div><p>${descriptions[e.status]}</p></div>
+  </div>`).join('') || `<div class="empty">${icon('bell')}暂无订单通知</div>`;
+  for (const o of orders) o.seenStatus = o.status;
+  updateBell();
   saveVisit();
+}
+$('#bell').onclick = () => {
+  showSheet('notifications','订单通知','<div id="notices" class="scroll" aria-live="polite"></div>');
+  renderNotifications();
+  if (ownOrders().length) sync();
+};
+function switchView(view) {
+  for (const section of ['homeView','ordersView','orderView']) $('#'+section).hidden = section !== view;
+  if (view !== 'orderView') {
+    chosenOrder = null;
+    $('#orderData').replaceChildren();
+  }
+  if (view !== 'ordersView') $('#ordersData').replaceChildren();
+  $('#toast').hidden = true;
   window.scrollTo(0,0);
+  updateNav();
+  saveVisit();
   connect();
 }
-$('#back').onclick = goHome;
+function showOrders() {
+  renderOrders();
+  switchView('ordersView');
+}
+function goHome() {
+  preview = null;
+  updateBell();
+  switchView('homeView');
+}
+$('#ordersBack').onclick = goHome;
+$('#orders').onclick = $('#back').onclick = showOrders;
 function openOrder(id, order) {
   if (!visibleOrders().some(o=>o.id===id)) {
     goHome();
@@ -515,15 +559,10 @@ function openOrder(id, order) {
     return;
   }
   memo = '';
-  $('#toast').hidden = true;
   chosenOrder = id;
-  saveVisit();
-  $('#orderView').hidden = false;
-  $('#homeView').hidden = true;
   $('#orderData').innerHTML = '<div class="loading">正在读取订单…</div>';
   if (order) renderOrder(order);
-  window.scrollTo(0,0);
-  connect();
+  switchView('orderView');
 }
 function applyMenu(data) {
   if (data.version <= version) return;
@@ -552,41 +591,65 @@ function applyMenu(data) {
   if (activeSheet === 'checkout' && !submitting) renderBag();
   if (activeSheet === 'ask') renderChat();
 }
-let stream, checking, queued = false;
+// Keep a single event stream on mobile. While another order is in progress
+// we also refresh its status on the existing connection recovery timer.
+const watchId = () => chosenOrder || visibleOrders().find(o=>o.status!=='done')?.id || 'menu';
+let stream, watched, checking, queued = false;
+async function fetchOrder(id, options, key) {
+  const res = await fetch('/api/orders/'+encodeURIComponent(id), {
+    ...options, headers:{'X-Visit-Key':key}
+  });
+  if ([401,403,404].includes(res.status)) return {id, missing:true};
+  if (!res.ok) throw Error();
+  return (await res.json()).order;
+}
 async function sync() {
   // A change signal arriving after the server read but before the response must
   // trigger another read. A page/selection change invalidates the older response.
   if (checking) { queued = true; return; }
-  const id = chosenOrder;
+  const targets = visibleOrders().filter(o=>o.id===chosenOrder || o.status!=='done');
+  const key = preview?.visitKey || visitKey;
   const controller = new AbortController();
   checking = controller;
   const timeout = setTimeout(()=>controller.abort(), 9000);
   try {
     const options = {cache:'no-store',signal:controller.signal};
-    const [res, resp] = await Promise.all([
+    const [res, ...orders] = await Promise.all([
       fetch('/api/menu',options),
-      id && fetch('/api/orders/'+encodeURIComponent(id), {
-        ...options, headers:{'X-Visit-Key':preview?.visitKey || visitKey}
-      })
+      ...targets.map(o=>fetchOrder(o.id,options,key))
     ]);
     if (checking !== controller) return;
     if (!res.ok) throw Error();
-    applyMenu(await res.json());
+    const menu = await res.json();
     if (checking !== controller) return;
-    if (id) {
-      if ([401,403,404].includes(resp.status)) {
-        if (!preview) lastOrders = lastOrders.filter(o=>o.id !== id);
-        updateBell();
-        goHome();
-        toast('本次点餐没有这笔订单');
-        return;
+    applyMenu(menu);
+    let changed = false;
+    for (const order of orders) {
+      const summary = visibleOrders().find(o=>o.id===order.id);
+      if (!summary) continue;
+      if (order.missing) {
+        if (!preview) lastOrders = lastOrders.filter(o=>o.id !== order.id);
+        if (chosenOrder === order.id || preview) {
+          goHome();
+          toast('本次点餐没有这笔订单');
+          return;
+        }
+        changed = true;
+        continue;
       }
-      if (!resp.ok) throw Error();
-      const {order} = await resp.json();
-      if (checking !== controller) return;
+      if (summary.status !== order.status) {
+        Object.assign(summary,orderSummary(order,summary.table));
+        changed = true;
+      }
       renderOrder(order);
     }
+    if (changed) {
+      if (!$('#ordersView').hidden) renderOrders();
+      if (activeSheet === 'notifications') renderNotifications();
+      else { updateBell(); saveVisit(); }
+    }
     $('#offline').hidden = true;
+    if (watchId() !== watched) connect();
   } catch {
     if (checking === controller) $('#offline').hidden = false;
   } finally {
@@ -606,17 +669,18 @@ function disconnect() {
 }
 function connect() {
   disconnect();
+  watched = watchId();
   sync();
   if (!window.EventSource) return;
-  const source = new EventSource('/api/events?id=' + encodeURIComponent(chosenOrder || 'menu'));
+  const source = new EventSource('/api/events?id=' + encodeURIComponent(watched));
   stream = source;
   source.addEventListener('menu',ev => {
     if (stream !== source) return;
     if (!chosenOrder) $('#offline').hidden = true;
     applyMenu(JSON.parse(ev.data));
   });
-  source.onopen = () => { if (stream === source && chosenOrder) sync(); };
-  source.addEventListener('order-changed', () => { if (stream === source && chosenOrder) sync(); });
+  source.onopen = () => { if (stream === source && watched !== 'menu') sync(); };
+  source.addEventListener('order-changed', () => { if (stream === source) sync(); });
   source.onerror = () => { if (stream === source) sync(); };
 }
 $('#retry').onclick = connect;
@@ -639,12 +703,18 @@ setInterval(() => {
       goHome();
       return;
     }
+    const changed = current.orders.some((o,i)=>o.id!==preview.orders[i]?.id || o.status!==preview.orders[i]?.status);
     preview = current;
+    if (changed && !$('#ordersView').hidden) renderOrders();
   }
-  if (!document.hidden && (!stream || stream.readyState !== 1 || !$('#offline').hidden)) sync();
+  if (document.hidden) return;
+  if (watchId() !== watched) connect();
+  else if (!stream || stream.readyState !== 1 || !$('#offline').hidden ||
+    visibleOrders().some(o=>o.status!=='done' && o.id!==watched)) sync();
 }, 2500);
 const initialOrder = resumed?.chosenOrder || requestedOrder;
 if (initialOrder) openOrder(initialOrder);
+else if (resumed?.onOrders) showOrders();
 else { saveVisit(); connect(); }
 })();
 
