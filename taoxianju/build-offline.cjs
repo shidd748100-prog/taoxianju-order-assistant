@@ -56,6 +56,7 @@ function initOffline(pages, images) {
   };
   const service = createService(store, domain, {
     authenticated: session => key && session === true, publishOrder,
+    publishTables: () => { for (const c of clients) emit(c, 'tables-changed', {}); },
     publishMenu: snapshot => { for (const c of clients) emit(c, 'menu', snapshot); }
   });
   class InPageStream extends EventTarget {
@@ -148,18 +149,19 @@ function scene(name, files) {
 const pages = {
   '/':scene('index.html',['assistant.js','customer.js']),
   '/kitchen':scene('kitchen.html',['receipt.js','staff.js']),
-  '/admin':scene('admin.html',['staff.js'])
+  '/admin':scene('admin.html',['staff.js']),
+  '/qr.html':scene('qr.html',['qr.js'])
 };
 const boot = '('+initOffline.toString().replace('/* CORE */',()=>core)+')('+escapeJS(pages)+','+escapeJS(images)+');\n';
 const controller = read('demo.js')
-  .replace(/^.*#qrFrame.*$/gm, () => '$("#qr").onclick=()=>{if(confirm("将清除本次演示的订单和菜单修改，重新开始吗？"))location.reload()};')
-  .replace('frame.src=url','window.displayOffline(frame,url)');
+  .replace('frame.src=url','window.displayOffline(frame,url)') +
+  '\n$("#resetDemo").onclick=()=>{if(confirm("清空本次演示的桌码、订单和菜单修改，重新开始吗？"))location.reload()};';
 const html = inline(read('demo.html'))
   .replace(/<title>.*?<\/title>/, '<title>陶仙居 · 离线双屏演示</title>')
   .replace('鱼籽炸酱面</span>', '鱼籽炸酱面 · 离线演示</span>')
-  .replace(/<button id="qr">.*?<\/button>/, '<button id="qr" title="清空本次演示并重置菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg>重置演示</button>')
-  .replace(/<dialog id="code">.*?<\/dialog>/, '')
-  .replace(/<p id="intro">.*?<\/p>/, '<p id="intro">当前是离线演示。用左屏点单，用下方按钮切换右屏视角。手机可在下方切换各个界面。现场微信扫码请使用项目中的启动程序。</p>')
+  .replace('微信扫码</button>', '桌码管理</button>')
+  .replace('</ol><small id="tip">','</ol><p><button id="resetDemo" style="border:1px solid #ccc;border-radius:24px;padding:10px 18px">重置演示</button></p><small id="tip">')
+  .replace(/<p id="intro">.*?<\/p>/, '<p id="intro">当前是离线演示。用左屏点单，用下方按钮切换右屏视角。点「桌码管理」可新建、暂停或删除桌码，选「在演示中点餐」可切换左侧餐桌。现场扫码需启动门店服务。</p>')
   .replace('扫码点餐','模拟点餐')
   .replace(/<small id="tip">.*?<\/small>/, '<small id="tip">订单、菜单和实拍图只在当前页面生效。刷新或重置后清空，不会发送到真实门店，也不会产生扣款。</small>')
   .replace('</body>',()=>'<script>'+boot+controller+'</script></body>');

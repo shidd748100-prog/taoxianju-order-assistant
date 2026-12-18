@@ -155,6 +155,8 @@ fieldset{min-width:0;border:0}
   .dish{gap:12px;grid-template-columns:68px minmax(0,1fr) 84px 66px 276px}
   .commands button{padding-inline:10px}
 }
+.table-link{background:var(--subtle);min-height:42px;border-radius:30px;padding:0 13px;font-weight:600;font-size:14px;gap:6px;white-space:nowrap}
+@media(max-width:360px){.table-link svg{display:none}.table-link{padding-inline:9px;font-size:13px}.compact header{gap:6px}}
 @media(max-width:820px){
   #app{width:calc(100% - 36px);padding:20px 0 calc(115px + env(safe-area-inset-bottom))}
   header{margin-bottom:22px}

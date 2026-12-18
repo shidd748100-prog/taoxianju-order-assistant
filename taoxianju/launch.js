@@ -31,7 +31,7 @@ async function launch() {
   const origin = 'http://' + (local.includes(':') ? '[' + local + ']' : local) + ':' + port;
   console.log('\n陶仙居鱼籽炸酱面 · 扫码点单');
   console.log('双屏演示  ' + origin + '/demo');
-  console.log('打印桌码  ' + origin + '/qr.html');
+  console.log('桌码管理  ' + origin + '/qr.html');
   console.log('店主后台  ' + origin + '/admin');
   console.log('后厨看板  ' + origin + '/kitchen');
   console.log('未设置管理码时，仅运行服务的电脑可进入后台。');
@@ -39,13 +39,13 @@ async function launch() {
     try {
       const response = await fetch(origin + '/api/info', { signal: AbortSignal.timeout(3000) });
       const { urls } = await response.json();
-      for (const url of urls) console.log('同网点单  ' + url + '/?table=03');
+      for (const url of urls) console.log('同网点单  ' + url + '/');
       if (!urls.length) console.log('当前没有可用的局域网地址，可在本机演示。');
     } catch {
       console.log('未获取到同网地址，请检查网络并打开桌码页。');
     }
   } else {
-    console.log('同网点单  ' + origin + '/?table=03');
+    console.log('同网点单  ' + origin + '/');
   }
   console.log('\n演示期间请保持此窗口开启。按 Ctrl+C 或关闭窗口即可停止。');
   openDemo(origin + '/demo');

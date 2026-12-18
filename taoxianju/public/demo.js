@@ -1,6 +1,6 @@
 const $ = q => document.querySelector(q);
-const table = new URLSearchParams(location.search).get("table") || "03";
-const tableNo = /^\d{1,3}$/.test(table) ? table : "03";
+const table = new URLSearchParams(location.search).get("table") || "";
+let tableNo = /^\d{1,4}$/.test(table) ? table : '';
 const mobile=matchMedia("(max-width:739px)");
 document.querySelectorAll(".status").forEach(node=>node.append($("#top").content.cloneNode(true)));
 const show = dlg => {if(typeof dlg.showModal==="function")dlg.showModal();else dlg.setAttribute("open","")};
@@ -9,7 +9,22 @@ document.querySelectorAll('dialog').forEach(dlg=>{
   dlg.addEventListener('click',e=>{if(e.target===dlg&&e.clientX<dlg.getBoundingClientRect().left)dlg.close()});
 });
 $("#help").onclick=()=>show($("#info"));
-$("#qr").onclick=()=>{if(!$("#qrFrame").src)$("#qrFrame").src="/qr.html?embed=1&table="+tableNo;show($("#code"))};
+$("#qr").onclick=()=>{
+  loadFrame($("#qrFrame"),"/qr.html?embed=1&table="+tableNo);
+  show($("#code"));
+};
+$("#code").addEventListener("close",()=>{
+  $("#qrFrame").removeAttribute("srcdoc");
+  $("#qrFrame").removeAttribute("src");
+});
+window.previewTable = number => {
+  if (!/^\d{2,4}$/.test(number)) return;
+  tableNo = number;
+  loadFrame($("#guest"),'/?table='+number);
+  $("#code").close();
+  if (mobile.matches) select('guest');
+  else change('kitchen');
+};
 let to;
 function notify(msg){clearTimeout(to);$("#notice").textContent=msg;$("#notice").hidden=false;to=setTimeout(()=>$("#notice").hidden=true,3200)}
 function loadFrame(frame,url){frame.src=url}
@@ -45,9 +60,10 @@ mobile.addEventListener('change',()=>select(mobile.matches?'guest':current));
 async function start(){
   try{
     const {demo,loggedIn}=await (await fetch('/api/info')).json();
+    if(!tableNo) tableNo=(await (await fetch('/api/table-default')).json()).number || '';
     if(demo&&!loggedIn)await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({demo:true})});
   }catch{notify('暂时无法连接点单服务')}
-  loadFrame($("#guest"),'/?table='+tableNo);
+  loadFrame($("#guest"),tableNo ? '/?table='+tableNo : '/');
   await change('kitchen');
   if(mobile.matches)select('guest');
 }

@@ -155,13 +155,14 @@
   function openPanel() {
     active = true;
     const session = ++epoch;
-    const nav = [['admin','menu','菜品管理'], ['kitchen','kitchen','后厨看板'], ['qr.html','qr','桌码']];
+    const nav = [['admin','menu','菜品管理'], ['kitchen','kitchen','后厨看板'], ['qr.html','qr','桌码管理']];
     app.innerHTML = `<header>
         <div class="identity">
           <img src="/logo.svg" alt="" width="44" height="44">
           <div><b>陶仙居鱼籽炸酱面</b><small id="live">正在连接</small></div>
         </div>
         <nav aria-label="切换工作台">${nav.map(([link,symbol,text]) => `<a href="/${link}" ${text===title?'aria-current="page"':''}>${icon(symbol)}${text}</a>`).join('')}</nav>
+        ${compact && !kitchen ? `<button type="button" class="table-link" id="tableManager">${icon('qr',17)}桌码管理</button>` : ''}
         <button type="button" id="logout" aria-label="退出登录" title="退出登录">${icon('exit')}</button>
       </header>
       <div id="offline" hidden>连接已中断，正在重新连接门店…</div>
@@ -180,6 +181,10 @@
       <section id="list" class="${kitchen?'orders':'products'}" aria-label="${kitchen?'订单':'菜品'}列表">
         <p class="opening">正在同步…</p>
       </section>`;
+    if ($('#tableManager')) $('#tableManager').onclick = () => {
+      if (window.parent !== window && window.parent.document.querySelector('#qr')) window.parent.document.querySelector('#qr').click();
+      else window.location.assign('/qr.html');
+    };
     $('#logout').onclick = async () => {
       try {
         await request('logout','POST');
@@ -349,7 +354,7 @@
         ${icon(kitchen?'kitchen':'menu',44)}
         <h2>${empty}</h2>
         ${kitchen && filter==='open' ? `<p>顾客提交订单后，这里会自动显示新单。</p>
-          ${compact ? '' : `<a class="solid" href="/qr.html">${icon('qr')} 查看桌码</a>`}` : ''}
+          ${compact ? '' : `<a class="solid" href="/qr.html">${icon('qr')} 桌码管理</a>`}` : ''}
         ${(!kitchen && (query || category)) ? '<button class="solid" data-action="reset">清空筛选</button>' : ''}
       </div>`;
       return;

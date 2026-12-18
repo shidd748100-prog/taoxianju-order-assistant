@@ -56,7 +56,7 @@ async function open(t) {
   }
   const login = () => api('login', 'POST', { demo: true });
   const submit = (fields = {}, expected = 201, visit = visitKey) => api('orders', 'POST', {
-    mode: 'dinein', table: '03', note: '少葱', requestId: 'unique-test-id',
+    mode: 'dinein', table: '01', note: '少葱', requestId: 'unique-test-id',
     items: [{ id: 'roe', price: 2600, qty: 2 }, { id: 'plum', price: 600, qty: 1 }],
     ...fields
   }, expected, true, visit);
@@ -134,7 +134,7 @@ test('点单按菜单单价精确到分，后厨即时收单，顾客收到逐�
   assert.deepEqual(received.order, order);
   assert.equal(order.total, 5800);
   assert.equal(order.number, 'A001');
-  assert.equal(order.table, '03');
+  assert.equal(order.table, '01');
   assert.equal(order.note, '少葱');
   assert.equal(order.items[0].name, '鱼籽炸酱面');
   assert.ok(!Object.hasOwn(order, 'requestId'));

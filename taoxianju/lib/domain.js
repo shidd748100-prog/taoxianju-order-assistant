@@ -27,7 +27,9 @@ function createDomain(makeToken) {
       id, name, category, price, description, tags,
       image: '/images/' + id + '.webp', soldOut: false, active: true
     }));
-    return { version: 1, menu, orders: [] };
+    return { version: 1, menu, orders: [], tableState: {
+      tables: [{number:'01', label:'', active:true}], version:1, nextNumber:'02'
+    } };
   }
 
   function fail(status, code, message, extra = {}) {
@@ -213,12 +215,77 @@ function createDomain(makeToken) {
     return item;
   }
 
+  function tableNumber(value) {
+    if (typeof value !== 'string' || !/^\d{1,4}$/.test(value) || Number(value) === 0) return null;
+    return String(Number(value)).padStart(2, '0');
+  }
+  function following(number) {
+    return tableNumber(String(Number(number) + 1));
+  }
+  function tableState(data) {
+    if (data.tableState) {
+      const { tables, version, nextNumber } = data.tableState;
+      return { tables:tables.map(({number, label, active}) => ({number, label, active})), version, nextNumber };
+    }
+    // 旧版允许手填桌号。只读时推导已有桌号，首次管理时才保存，删除后不再从历史订单恢复。
+    const numbers = new Set(['01', '02', '03']);
+    for (const order of data.orders) {
+      const number = tableNumber(order.table);
+      if (number) numbers.add(number);
+    }
+    const tables = [...numbers].sort((a,b) => Number(a) - Number(b))
+      .map(number => ({ number, label:'', active:true }));
+    return { tables, version:1, nextNumber:following(tables.at(-1).number) };
+  }
+  function activeTable(data, value) {
+    const number = tableNumber(value);
+    const { tables } = data.tableState || tableState(data);
+    if (!number || !tables.some(t => t.number === number && t.active)) {
+      fail(410, 'TABLE_UNAVAILABLE', '此桌码已停用或不存在，请联系店员。');
+    }
+    return { number, active:true };
+  }
+  function saveTables(store, method, number, body) {
+    const allowed = { POST:['version','label'], PATCH:['version','label','active'], DELETE:['version'] };
+    if (!plainObject(body) || !Object.hasOwn(allowed, method) ||
+        Object.keys(body).some(key => !allowed[method].includes(key)) ||
+        !validInt(body.version, 1, Number.MAX_SAFE_INTEGER)) bad('请检查桌码资料和版本');
+    const state = tableState(store.data);
+    if (body.version !== state.version) fail(409, 'VERSION_CONFLICT', '桌码已更新，请核对后重试', state);
+    const hasLabel = Object.hasOwn(body, 'label');
+    const hasActive = Object.hasOwn(body, 'active');
+    const label = hasLabel ? field(body.label, '桌码备注', 24) : '';
+    if (/[\t\r\n]/.test(label)) bad('桌码备注请填写一行文字');
+    if (hasActive && typeof body.active !== 'boolean') bad('桌码状态有误');
+    if (method === 'POST') {
+      if (!state.nextNumber) fail(409, 'TABLE_LIMIT', '桌码已达到编号上限', state);
+      state.tables.push({number:state.nextNumber, label, active:true});
+      state.nextNumber = following(state.nextNumber);
+    } else {
+      const index = state.tables.findIndex(t => t.number === number);
+      if (index < 0) fail(404, 'NOT_FOUND', '找不到该桌码');
+      if (method === 'DELETE') state.tables.splice(index, 1);
+      else {
+        if (!hasLabel && !hasActive) bad('请指定要修改的桌码资料');
+        if (hasLabel) state.tables[index].label = label;
+        if (hasActive) state.tables[index].active = body.active;
+      }
+    }
+    state.version++;
+    store.save({ ...store.data, tableState:state });
+    return tableState(store.data);
+  }
+
   function orderInput(body) {
     const requestId = field(body.requestId, '请求编号', 128, true);
     if (!/^[a-z0-9_-]{8,128}$/i.test(requestId)) bad('请求编号格式有误');
     const mode = body.mode;
     if (!['dinein', 'takeout'].includes(mode)) bad('请选择堂食或打包');
-    const table = mode === 'dinein' ? field(body.table ?? '', '桌号', 16, true) : '';
+    const raw = field(body.table ?? '', '桌号', 16, true);
+    const scan = Object.hasOwn(body, 'sourceTable') ? field(body.sourceTable, '扫码桌号', 16, true) : raw;
+    const selected = tableNumber(raw) || raw;
+    const source = tableNumber(scan) || scan;
+    const table = mode === 'dinein' ? selected : '';
     const note = field(body.note ?? '', '备注', 120);
     if (!Array.isArray(body.items) || !validInt(body.items.length, 1, 100)) bad('请选择 1 到 100 种菜品');
     const seen = new Set();
@@ -231,7 +298,7 @@ function createDomain(makeToken) {
       if (!validInt(price, 1, 999999)) bad('菜品价格有误，请刷新菜单');
       return { id, qty, price };
     });
-    return { requestId, mode, table, note, items };
+    return { requestId, mode, table, selected, source, note, items };
   }
 
   // 只拷贝接口需要的字段。存储层以后增加内部字段时，不会自动出现在响应和消息中。
@@ -261,12 +328,17 @@ function createDomain(makeToken) {
     if (previous) {
       // 客户端超时重试时，哪怕此时已改价，也只返回先前确认过的那份订单。
       const same = previous.visitHash === visitHash &&
-        previous.mode === mode && previous.table === table && previous.note === note &&
+        previous.mode === mode && (tableNumber(previous.table) || previous.table) === table && previous.note === note &&
+        (!previous.requestTables || (previous.requestTables.selected === input.selected &&
+          previous.requestTables.source === input.source)) &&
         previous.items.length === input.items.length && input.items.every(line =>
           previous.items.some(p => p.id === line.id && p.qty === line.qty && p.price === line.price));
       if (!same) fail(409, 'DUPLICATE_REQUEST', '订单内容已变更，请重新确认', publicMenu(store));
       return { entry: previous, fresh: false };
     }
+    // 先处理已受理订单的原样重试。堂食和打包新单均要核对选定桌号与扫码来源。
+    activeTable(store.data, input.selected);
+    if (input.source !== input.selected) activeTable(store.data, input.source);
     let total = 0;
     const items = input.items.map(line => {
       const dish = menu.find(m => m.id === line.id && m.active);
@@ -279,6 +351,8 @@ function createDomain(makeToken) {
     const at = stamp();
     const entry = {
       id: makeToken(), requestId, visitHash, number: 'A' + String(orders.length + 1).padStart(3, '0'),
+      // 仅用于核对重试请求。打包订单的用餐桌号仍为空，接口只返回 publicOrder 声明的字段。
+      requestTables: { selected:input.selected, source:input.source },
       mode, table, note, items, total, status: 'new', createdAt: at, updatedAt: at,
       history: [{ status: 'new', at }]
     };
@@ -316,6 +390,7 @@ function createDomain(makeToken) {
     return { item: publicDish(item), ...publicMenu(store, true) };
   }
   return { initialData, decodeImageData, fail, bad, MAX_ENCODED_IMAGE, UPLOAD_URL,
-    validInt, plainObject, publicMenu, publicOrder, placeOrder, advance, saveDish };
+    validInt, plainObject, publicMenu, publicOrder, placeOrder, advance, saveDish,
+    tableState, activeTable, saveTables };
 }
 module.exports = { createDomain };

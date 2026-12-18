@@ -119,7 +119,9 @@ nav .active{min-width:max-content}
 .line img{width:59px;border-radius:13px}
 .line p{font-size:.88rem}
 .line p b{color:#0b0b0b}
-#changes{border-radius:16px;font-size:.9rem;color:#924216;background:#fff2e7;padding:12px;margin-bottom:12px}
+#changes,#tableError{border-radius:16px;font-size:.9rem;color:#924216;background:#fff2e7;padding:12px;margin-bottom:12px}
+#tableUnavailable p{font-size:.98rem}
+#tableUnavailable .pill{margin-top:8px;min-width:150px}
 .note{padding:12px 8px 4px}
 #sheet.assistant{height:88vh;height:88dvh}
 .assistant #sheetContent,#chatHistory{flex:1}

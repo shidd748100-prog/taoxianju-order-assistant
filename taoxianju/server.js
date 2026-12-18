@@ -109,6 +109,7 @@ function createServer(options = {}) {
   const auth = createAuth(store.data.adminAuth, fail, closeStreams);
   const service = createService(store, domain, {
     authenticated:auth.authenticated, publishOrder,
+    publishTables: () => { for (const c of clients) emit(c, 'tables-changed', {}); },
     publishMenu: snapshot => { for (const c of clients) emit(c, 'menu', snapshot); }
   });
 
@@ -230,7 +231,7 @@ if (require.main === module) {
     console.log('陶仙居鱼籽炸酱面');
     console.log('本机演示  http://127.0.0.1:' + port + '/demo');
     for (const url of addresses(app.address().address, port, process.env.LAN_IP)) {
-      console.log('同网点餐  ' + url + '/?table=03');
+      console.log('同网点餐  ' + url + '/');
     }
     console.log('未设置管理码时，仅运行服务的电脑可进入后台。');
     console.log('按 Ctrl+C 关闭服务');

@@ -31,7 +31,13 @@ const icons = {
 const icon = key => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[key]}</svg>`;
 $$('[data-icon]').forEach(node => {node.outerHTML = icon(node.dataset.icon);});
 const params = new URLSearchParams(location.search);
-const sourceTable = (params.get('table') || '01').trim().slice(0, 16) || '01';
+function tableNumber(value) {
+  const raw = String(value ?? '').trim();
+  return /^\d{1,4}$/.test(raw) && Number(raw) > 0 ? String(Number(raw)).padStart(2,'0') : '';
+}
+// An explicit invalid code must never silently fall back to another table.
+const defaultEntry = !params.has('table');
+let sourceTable = tableNumber(params.get('table'));
 const embedded = window.parent !== window;
 const requestedOrder = params.get('view') === 'order' ? params.get('id') : null;
 try { localStorage.removeItem('txj.orders'); } catch { /* No persistent storage in private WebViews. */ }
@@ -41,17 +47,20 @@ try { localStorage.removeItem('txj.orders'); } catch { /* No persistent storage 
 function resumeVisit() {
   if (embedded || performance.getEntriesByType?.('navigation')[0]?.type !== 'reload') return null;
   const saved = history.state?.txjVisit;
-  return saved && saved.sourceTable === sourceTable && /^[a-f0-9]{64}$/.test(saved.visitKey)
+  const sameScan = defaultEntry ? saved?.defaultEntry : sourceTable && saved?.sourceTable === sourceTable;
+  return sameScan && /^[a-f0-9]{64}$/.test(saved.visitKey)
     && Array.isArray(saved.orders) ? saved : null;
 }
 const resumed = resumeVisit();
+if (defaultEntry && resumed) sourceTable = tableNumber(resumed.sourceTable);
 const visitKey = resumed?.visitKey || randomId(32);
 // A guest and the store console can share a browser. Never send the console's
 // session cookie, or forward a visit credential through an HTTP redirect.
 const guestFetch = (path, options) => fetch(path, {
   ...options, credentials:'omit', mode:'same-origin', redirect:'error', cache:'no-store'
 });
-let table = resumed?.table || sourceTable;
+let table = tableNumber(resumed?.table) || sourceTable;
+let tableState = 'checking', tableRequest;
 let mode = resumed?.mode || 'dinein', note = '', hidePrice = false;
 let dishes = [], version = null, filter = '', showAvailable = false;
 const cart = new Map();
@@ -66,7 +75,7 @@ function saveVisit() {
   if (embedded) return;
   try {
     const onOrders = !$('#ordersView').hidden;
-    history.replaceState({txjVisit:{visitKey, sourceTable, table, mode, orders:lastOrders, chosenOrder, onOrders}}, '');
+    history.replaceState({txjVisit:{visitKey, sourceTable, defaultEntry, table, mode, orders:lastOrders, chosenOrder, onOrders}}, '');
   } catch { /* Keep the visit in memory if the browser blocks history writes. */ }
 }
 function updateBell() {
@@ -123,7 +132,7 @@ function toast(message) {
 function scrollTop() { window.scrollTo({top:0,behavior:reduced?'auto':'smooth'}); }
 function scrollMenu() { $('.searchbar').scrollIntoView({block:'start',behavior:reduced?'auto':'smooth'}); }
 function updateNav() {
-  const active = $('#homeView').hidden ? 'orders' : cart.size ? 'cart' :
+  const active = $('#homeView').hidden ? 'orders' : $('#ordering').hidden ? 'home' : cart.size ? 'cart' :
     $('.searchbar').getBoundingClientRect().top < 75 ? 'list' : 'home';
   $$('nav button').forEach(btn => {
     btn.classList.toggle('active',btn.id === active);
@@ -142,6 +151,8 @@ $('#list').onclick = () => { if ($('#homeView').hidden) goHome(); clearFilter();
 function showSheet(key, title, markup) {
   if (!activeSheet) restoreFocus = document.activeElement;
   activeSheet = key;
+  modeDraft = null;
+  $('#tableError').hidden = true;
   $('#sheet').classList.toggle('assistant',key === 'ask');
   $('#sheetTitle').textContent = title;
   $('#sheetContent').innerHTML = markup;
@@ -154,11 +165,7 @@ function showSheet(key, title, markup) {
 }
 function closeSheet() {
   if (submitting) return;
-  if (activeSheet === 'mode' && modeDraft) {
-    ({mode, table} = modeDraft);
-    modeDraft = null;
-    updateMode();
-  }
+  modeDraft = null;
   const changedScope = activeSheet === 'mode' || activeSheet === 'checkout';
   activeSheet = '';
   if ('speechSynthesis' in window) speechSynthesis.cancel();
@@ -177,35 +184,135 @@ $('#shade').onclick = ev => { if(ev.target === $('#shade')) closeSheet(); };
 document.addEventListener('keydown',ev => { if (ev.key === 'Escape' && activeSheet) closeSheet(); });
 function updateMode() {
   updateBell();
-  $('#location').textContent = mode === 'dinein' ? table + ' 桌 · 堂食' : '打包带走';
+  $('#location').textContent = !table ? '扫码点单' : mode === 'dinein' ? table + ' 桌 · 堂食' : '打包带走';
   $('#mode').innerHTML = (mode === 'dinein' ? '堂食' : '打包') + icon('chev');
+}
+const invalidTable = '该桌码已停用或失效，请向店员索取新桌码。';
+const invalidChoice = '该桌号不存在或已停用，请核对桌号。';
+const checkFailed = '暂时无法确认桌码，请检查网络后重试。';
+function renderTableAccess() {
+  const ready = tableState === 'active';
+  const blocked = tableState === 'source' || tableState === 'selected';
+  $('#ordering').hidden = !ready;
+  $('#tableUnavailable').hidden = !blocked;
+  $('#checkingTable').hidden = ready || blocked;
+  $('#checkingTable').textContent = tableState === 'error' ? checkFailed : '正在确认桌码…';
+  $('#tableOrders').hidden = !ownOrders().length;
+  $('#changeTable').hidden = tableState !== 'selected';
+  $('#resumeOrder').hidden = !pending;
+  $('#address').disabled = !ready && tableState !== 'selected';
+  $('#list').disabled = !ready;
+  $('#cart').disabled = !ready && !pending;
+  if (blocked && ['ask','filter'].includes(activeSheet)) closeSheet();
+  if (modeDraft) {
+    const err = tableState === 'source' ? invalidTable : tableState === 'error' ? checkFailed :
+      modeDraft.error || (tableState === 'selected' && modeDraft.table === table ? invalidChoice : '');
+    $('#tableError').textContent = err;
+    $('#tableError').hidden = !err;
+    // Let guests finish editing after an error, including for takeaway.
+    if (err) modeDraft.editTable = true;
+    $('#tableWrap').hidden = activeSheet === 'checkout' && modeDraft.mode === 'takeout' && !modeDraft.editTable;
+    $('#tableLabel').textContent = modeDraft.mode === 'takeout' ? '点单桌号' : '桌号';
+    const save = $('#saveMode') || $('#submitOrder');
+    save.disabled = submitting || tableState === 'source' || modeDraft.checking;
+  }
+  updateNav();
+}
+async function tableActive(number, signal) {
+  const res = await guestFetch('/api/tables/'+number, {signal});
+  if (res.status === 410) return false;
+  if (!res.ok) throw Error();
+  const data = await res.json();
+  return data.active === true && data.number === number;
+}
+// Keep the scan bound to its original source even after a manual table change.
+// Check the draft separately so incomplete input cannot switch the order list.
+async function refreshTables(draft) {
+  tableRequest?.abort();
+  const request = new AbortController();
+  tableRequest = request;
+  const {signal} = request;
+  const timeout = setTimeout(()=>request.abort(),9000);
+  try {
+    if (defaultEntry && !sourceTable) {
+      const res = await guestFetch('/api/table-default', {signal});
+      if (!res.ok) throw Error();
+      const first = tableNumber((await res.json()).number);
+      if (tableRequest !== request) return false;
+      if (first) {
+        sourceTable = table = first;
+        updateMode();
+        saveVisit();
+      }
+    }
+    const numbers = [...new Set([sourceTable,table,draft?.table].filter(Boolean))];
+    const active = await Promise.all(numbers.map(n=>tableActive(n,signal)));
+    if (tableRequest !== request) return false;
+    const enabled = n => active[numbers.indexOf(n)];
+    tableState = !enabled(sourceTable) ? 'source' : !enabled(table) ? 'selected' : 'active';
+    if (draft && modeDraft === draft) {
+      draft.error = enabled(draft.table) ? '' : invalidChoice;
+      return tableState !== 'source' && !draft.error;
+    }
+  } catch {
+    if (tableRequest === request) tableState = 'error';
+  } finally {
+    clearTimeout(timeout);
+    if (tableRequest === request) {
+      tableRequest = null;
+      renderTableAccess();
+    }
+  }
+  return false;
 }
 function switcher() {
   return `<div class="row segment"><button type="button" data-mode="dinein">堂食</button><button type="button" data-mode="takeout">打包</button></div>
-    <label id="tableWrap" class="row input-row">桌号<input id="table" maxlength="16" type="text" enterkeyhint="done" value="${html(table)}" placeholder="填写桌号"></label>`;
+    <label id="tableWrap" class="row input-row"><span id="tableLabel">桌号</span><input id="table" inputmode="numeric" maxlength="4" type="text" enterkeyhint="done" value="${html(table)}" placeholder="填写桌号"></label>`;
 }
 function wireMode() {
-  function update() {
-    $$('[data-mode]').forEach(node => node.setAttribute('aria-pressed',node.dataset.mode === mode));
-    $('#tableWrap').hidden = mode === 'takeout';
-    updateMode();
+  function update(choice, editTable = false) {
+    modeDraft = { mode:choice, table:tableNumber($('#table').value), checking:false, editTable };
+    $$('[data-mode]').forEach(node => node.setAttribute('aria-pressed',node.dataset.mode === choice));
+    renderTableAccess();
   }
-  $$('[data-mode]').forEach(node => { node.onclick = () => { mode = node.dataset.mode; update(); }; });
-  $('#table').oninput = ev => { table = ev.target.value.trim(); updateMode(); };
-  update();
+  $$('[data-mode]').forEach(node => { node.onclick = () => update(node.dataset.mode); });
+  $('#table').oninput = () => update(modeDraft.mode,true);
+  update(mode);
 }
-function tableReady() {
-  if (mode !== 'dinein' || table) return true;
-  $('#table').focus(); toast('堂食请填写桌号'); return false;
+async function tableReady() {
+  const draft = modeDraft;
+  if (!draft || draft.checking) return false;
+  if (!draft.table) {
+    draft.error = '请填写 1 至 9999 之间的桌号。';
+    renderTableAccess();
+    $('#table').focus();
+    return false;
+  }
+  draft.checking = true;
+  renderTableAccess();
+  const valid = await refreshTables(draft);
+  draft.checking = false;
+  if (draft !== modeDraft) return false;
+  renderTableAccess();
+  return valid;
 }
 function modeSheet() {
-  modeDraft = { mode, table };
   showSheet('mode','用餐方式',`<div class="scroll">${switcher()}</div><button id="saveMode" class="primary">确定</button>`);
   wireMode();
-  $('#saveMode').onclick = () => { if (tableReady()) { modeDraft = null; closeSheet(); } };
+  $('#saveMode').onclick = async () => {
+    if (!await tableReady()) return;
+    ({mode,table} = modeDraft);
+    tableState = 'active';
+    updateMode();
+    closeSheet();
+    renderTableAccess();
+  };
 }
-$('#mode').onclick = $('#address').onclick = modeSheet;
+$('#changeTable').onclick = $('#mode').onclick = $('#address').onclick = modeSheet;
+$('#tableOrders').onclick = showOrders;
+$('#resumeOrder').onclick = checkout;
 updateMode();
+renderTableAccess();
 
 function photo(dish) {
   const src = typeof dish.image === 'string' && /^\/images\/[a-z0-9_-]+\.(?:webp|png|jpe?g)$/i.test(dish.image) ? dish.image : '/logo.svg';
@@ -295,6 +402,7 @@ function changeQty(id, delta) {
   if (submitting) return;
   const dish = dishFor(id);
   if (pending) { checkout(); toast('请先确认上一笔订单是否提交成功'); return; }
+  if (tableState !== 'active' && activeSheet !== 'checkout') return;
   if (!dish || dish.soldOut) { toast('这道菜暂时无法购买'); return; }
   const qty = (cart.get(id)?.qty || 0) + delta;
   if (qty > 99) {toast('单道菜每单限 99 份');return;}
@@ -330,9 +438,14 @@ function renderBag() {
   $('#settings').hidden = !qty;
   $('#submitOrder').innerHTML = qty ? `<span>${qty} 份 · ${money(total,true)}</span><span>提交订单</span>` : '去选菜';
   $('#submitOrder').classList.toggle('split', !!qty);
-  $('#submitOrder').disabled = submitting;
+  $('#submitOrder').disabled = submitting || tableState === 'source' || modeDraft?.checking;
 }
 function checkout() {
+  if (!pending && tableState !== 'active') {
+    if (activeSheet) closeSheet();
+    goHome();
+    return;
+  }
   if (pending) {
     showSheet('retry','确认提交结果',`<div class="scroll"><p>还未收到回执。点击重试，将使用原订单编号提交，避免重复下单。</p>
       <p>${html(pending.mode === 'dinein' ? pending.table+' 桌' : '打包')}　${money(pending.items.reduce((n,i)=>n+i.qty*i.price,0),true)}</p></div>
@@ -361,12 +474,16 @@ function randomId(bytes=16) {
 async function submit() {
   if (submitting) return;
   if (!pending && !cart.size) { closeSheet(); clearFilter(); scrollMenu(); return; }
-  if (!pending && !tableReady()) return;
+  if (!pending) {
+    const before = JSON.stringify([...cart.values()]);
+    if (!await tableReady() || before !== JSON.stringify([...cart.values()])) return;
+    pending = { requestId: randomId(), mode:modeDraft.mode, table:modeDraft.table,
+      sourceTable, note, items:[...cart.values()] };
+  }
   submitting = true;
   $('#sheetContent').inert = true;
   $('#close').disabled = true;
   $('#submitOrder').textContent = '正在提交…';
-  pending ||= { requestId: randomId(), mode, table, note, items: [...cart.values()] };
   const originTable = pending.table || sourceTable;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(),10000);
@@ -388,11 +505,25 @@ async function submit() {
     submitting = false;
   }
   if (error) {
+    if (result?.code === 'TABLE_UNAVAILABLE') {
+      if (modeDraft) {
+        modeDraft.error = invalidChoice;
+        renderBag();
+        renderTableAccess();
+      } else closeSheet();
+      refreshTables();
+      toast(error);
+      return;
+    }
     if (result?.items) applyMenu(result);
-    checkout(); toast(error); return;
+    if (modeDraft && !pending) renderBag();
+    else checkout();
+    renderTableAccess();
+    toast(error); return;
   }
   cart.clear(); note = ''; cartChanges.clear(); $('#toast').hidden = true;
   rememberOrder(result.order, originTable);
+  renderTableAccess();
   clearFilter(); renderSummary(); closeSheet();
   openOrder(result.order.id, result.order);
 }
@@ -708,7 +839,7 @@ function guestEvents(path, key) {
       while ((end = buffer.indexOf('\n\n')) >= 0) {
         const frame = buffer.slice(0,end);
         buffer = buffer.slice(end+2);
-        const match = /^event: *(menu|order-changed)\ndata: *(.*)$/.exec(frame);
+        const match = /^event: *(menu|order-changed|tables-changed)\ndata: *(.*)$/.exec(frame);
         if (match) source.dispatchEvent(new MessageEvent(match[1], {data:match[2]}));
       }
     }
@@ -731,7 +862,12 @@ function subscribe() {
     if (!chosenOrder) $('#offline').hidden = true;
     applyMenu(JSON.parse(ev.data));
   });
-  source.onopen = () => { if (stream === source && watched !== 'menu') sync(); };
+  source.onopen = () => {
+    if (stream !== source) return;
+    if (watched !== 'menu') sync();
+    if (!modeDraft?.checking) refreshTables();
+  };
+  source.addEventListener('tables-changed', () => { if (stream === source) refreshTables(); });
   source.addEventListener('order-changed', () => { if (stream === source) sync(); });
   source.onerror = () => { if (stream === source) sync(); };
 }
@@ -740,12 +876,13 @@ function connect() {
   watched = watchId();
   sync();
   subscribe();
+  if (!stream || tableState === 'checking') refreshTables();
 }
 $('#retry').onclick = connect;
 window.addEventListener('online',connect);
 window.addEventListener('offline',() => { $('#offline').hidden = false; });
 document.addEventListener('visibilitychange', () => {if (!document.hidden) connect();});
-window.addEventListener('pagehide',disconnect);
+window.addEventListener('pagehide',() => { tableRequest?.abort(); disconnect(); });
 window.addEventListener('pageshow',ev => {
   if (!ev.persisted) return;
   if (embedded) { connect(); return; }
@@ -769,6 +906,7 @@ setInterval(() => {
   if (watchId() !== watched) connect();
   else {
     if (stream?.readyState === 2) subscribe();
+    if ((!stream || stream.readyState !== 1 || tableState === 'error') && !tableRequest) refreshTables();
     if (!stream || stream.readyState !== 1 || !$('#offline').hidden ||
       visibleOrders().some(o=>o.status!=='done' && o.id!==watched)) sync();
   }

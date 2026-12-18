@@ -12,7 +12,7 @@ const { createService } = require('../lib/service');
 const { validateSnapshot } = require('../lib/snapshot');
 
 const input = () => ({
-  requestId:randomBytes(16).toString('hex'), mode:'dinein', table:'03',
+  requestId:randomBytes(16).toString('hex'), mode:'dinein', table:'01',
   items:[{ id:'roe', qty:1, price:2600 }]
 });
 const guest = () => ({ 'X-Visit-Key': randomBytes(32).toString('hex') });
@@ -130,9 +130,9 @@ test('读取写请求期间会话被撤销时，不保存菜单、照片或订�
   store.save = store.saveImage = unexpected;
   let active;
   const api = createService(store, domain, {
-    authenticated:()=>active, publishOrder:unexpected, publishMenu:unexpected
+    authenticated:()=>active, publishOrder:unexpected, publishMenu:unexpected, publishTables:unexpected
   });
-  for (const route of ['/api/admin/menu/roe', '/api/admin/orders/'+entry.id]) {
+  for (const route of ['/api/admin/menu/roe', '/api/admin/orders/'+entry.id, '/api/admin/tables/01']) {
     active = true;
     await assert.rejects(api.dispatch({
       route, method:'PATCH', session:'prior',

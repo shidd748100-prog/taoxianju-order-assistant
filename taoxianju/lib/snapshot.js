@@ -18,6 +18,20 @@ function validateSnapshot(data) {
   check(data && Array.isArray(data.menu) && Array.isArray(data.orders) &&
     Number.isSafeInteger(data.version) && data.version > 0);
   if (Object.hasOwn(data, 'adminAuth')) validatePinRecord(data.adminAuth);
+  const canonical = value => typeof value === 'string' && /^(?:0[1-9]|[1-9][0-9]{1,3})$/.test(value);
+  if (Object.hasOwn(data, 'tableState')) {
+    const state = data.tableState;
+    check(state && Array.isArray(state.tables) && state.tables.length <= 9999 &&
+      Number.isSafeInteger(state.version) && state.version > 0);
+    let last = 0;
+    for (const row of state.tables) {
+      check(row && canonical(row.number) && Number(row.number) > last &&
+        text(row.label, 24) && !/[\t\r\n]/.test(row.label) && typeof row.active === 'boolean');
+      last = Number(row.number);
+    }
+    check(state.nextNumber === null ||
+      (canonical(state.nextNumber) && Number(state.nextNumber) > last));
+  }
   const menu = new Set(), requests = new Set(), orders = new Set(), numbers = new Set();
   for (const item of data.menu) {
     check(item && text(item.name, 32, true) && text(item.category, 16, true) &&
@@ -34,6 +48,10 @@ function validateSnapshot(data) {
     unique(orders, o.id);
     unique(requests, o.requestId);
     unique(numbers, o.number);
+    if (Object.hasOwn(o, 'requestTables')) {
+      check(o.requestTables && canonical(o.requestTables.selected) && canonical(o.requestTables.source) &&
+        (o.mode === 'takeout' || o.table === o.requestTables.selected));
+    }
     check(o.visitHash === undefined || (typeof o.visitHash === 'string' && /^[0-9a-f]{64}$/.test(o.visitHash)));
     check(Array.isArray(o.history) && o.history.length > 0 && o.history.length <= steps.length &&
       o.history.every((e, i) => e && e.status === steps[i] && time(e.at)) &&

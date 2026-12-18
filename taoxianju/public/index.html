@@ -23,6 +23,16 @@
         </div>
         <button class="circle" id="bell" aria-label="订单通知" title="订单通知" aria-haspopup="dialog"><i data-icon="bell"></i></button>
       </header>
+      <div id="checkingTable" class="loading" role="status">正在确认桌码…</div>
+      <section id="tableUnavailable" class="empty orders-empty" hidden>
+        <span class="circle"><i data-icon="pin"></i></span>
+        <h2>该桌码已停用或失效</h2>
+        <p>请向店员索取新桌码</p>
+        <button id="tableOrders" class="primary" hidden><i data-icon="ticket"></i>我的订单</button>
+        <button id="resumeOrder" class="pill" hidden>确认上一笔订单</button>
+        <button id="changeTable" class="pill" hidden>修改桌号</button>
+      </section>
+      <div id="ordering" hidden>
       <section class="summary">
         <div class="row">
           <div class="grow">
@@ -53,6 +63,7 @@
         </div>
         <div id="menu"></div>
       </section>
+      </div>
     </section>
     <section id="ordersView" aria-labelledby="ordersTitle" hidden>
       <header class="order-heading row">
@@ -79,6 +90,7 @@
     <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1">
       <div class="handle"></div>
       <header class="row"><h2 id="sheetTitle" class="grow"></h2><button id="close" class="circle" aria-label="关闭"><i data-icon="close"></i></button></header>
+      <div id="tableError" role="alert" hidden></div>
       <div id="sheetContent"></div>
     </section>
   </div>
