@@ -1,6 +1,9 @@
 'use strict';
 
-// 使用 Node.js 18+ 标准库。单进程本地演示，提供点单、出餐和菜单同步。
+// Node.js 24+ 单进程门店服务，使用内置 SQLite。
+if (Number(process.versions.node.split('.')[0]) < 24 || !require('node:module').isBuiltin('node:sqlite')) {
+  throw new Error('需要包含 node:sqlite 的 Node.js 24 或更高版本，请更新 Node.js 后重试。');
+}
 const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -63,7 +66,7 @@ function addresses(host, port, preferred) {
 
 // 只允许产品用到的资源。误放在 public 中的备份、配置或数据文件也不发布。
 const assets = new Set([
-  '/index.html', '/customer.css', '/customer.js', '/assistant.js', '/logo.svg',
+  '/index.html', '/customer.css', '/customer.js', '/assistant.js', '/logo.svg', '/theme.css', '/theme.js',
   '/demo.html', '/demo.css', '/demo.js', '/qr.html', '/qr.css', '/qr.js', '/vendor/qr.js',
   '/admin.html', '/kitchen.html', '/staff.css', '/staff.js', '/receipt.css', '/receipt.js',
   '/new-order.wav', ...domain.initialData().menu.map(item => item.image)
@@ -94,7 +97,8 @@ function serveFile(req, res, name) {
 
 function openDatabase(directory = process.env.DATA_DIR || path.join(__dirname, 'data')) {
   return openStore(directory, {
-    publicDir:PUBLIC, initialData:domain.initialData, decodeImageData:domain.decodeImageData, fail, validateSnapshot
+    publicDir:PUBLIC, initialData:domain.initialData, tableState:domain.tableState,
+    decodeImageData:domain.decodeImageData, fail, validateSnapshot
   });
 }
 
@@ -186,7 +190,8 @@ function createServer(options = {}) {
       const port = server.address().port;
       const urls = ctx.local ? addresses(server.address().address, port, process.env.LAN_IP) : [];
       return json(res, {
-        demo:ctx.demo, loggedIn:!!ctx.session, port, url:urls[0] || '', urls
+        demo:ctx.demo, loggedIn:!!ctx.session, port, url:urls[0] || '', urls,
+        ...(ctx.local ? {storage:'sqlite'} : {})
       });
     }
     if (method === 'POST' && route === '/api/login') return json(res, await auth.login(ctx, res, read));

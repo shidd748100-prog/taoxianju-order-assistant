@@ -4,9 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f1f2f3">
   <title>陶仙居 · 桌码管理</title>
   <link rel="icon" href="/logo.svg">
   <link rel="stylesheet" href="/qr.css">
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/theme.js"></script>
   <script defer src="/vendor/qr.js"></script>
   <script defer src="/qr.js"></script>
 </head>
@@ -15,6 +18,7 @@
     <header class="bar">
       <a id="return" href="/admin"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>返回店主后台</a>
       <div class="brand"><img src="/logo.svg" alt="" width="32" height="32">陶仙居鱼籽炸酱面</div>
+      <button type="button" data-theme-toggle></button>
     </header>
     <div id="access" role="status">
       <p id="accessText">正在读取桌码…</p>

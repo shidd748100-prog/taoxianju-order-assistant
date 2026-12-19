@@ -31,7 +31,9 @@ async function fixture(t, prepare) {
   }
   t.after(async () => {
     await stop();
-    if (fs.existsSync(file)) fs.unlinkSync(file);
+    for (const f of [file, path.join(directory,'store.sqlite'), path.join(directory,'store.sqlite.ready')]) {
+      if (fs.existsSync(f)) fs.unlinkSync(f);
+    }
     fs.rmdirSync(directory);
   });
   async function restart() {
@@ -60,11 +62,15 @@ async function fixture(t, prepare) {
     assert.equal(result.status, status, args[0] + ' ' + JSON.stringify(result.data));
     return result.data;
   }
-  if (prepare) prepare(openDatabase(directory));
+  if (prepare) {
+    const legacy = { data:createDomain(() => 'unused').initialData(), save(next){ this.data = next; } };
+    prepare(legacy);
+    fs.writeFileSync(file,JSON.stringify(legacy.data));
+  }
   await restart();
   return {
     call, request, restart, guest, get staff() { return staff; },
-    disk:() => JSON.parse(fs.readFileSync(file, 'utf8')),
+    disk:() => openDatabase(directory).data,
     stream:() => fetch(base + '/events', {signal:AbortSignal.timeout(4000)})
   };
 }
@@ -161,7 +167,7 @@ test('停用或删除后拦截堂食、打包及无效扫码来源，已受理�
   await blocked();
 });
 
-test('旧库按数字补齐历史合法桌号，读取不写文件，首次管理后删除的桌码不会被旧订单恢复', async t => {
+test('旧库迁移按数字补齐历史合法桌号，删除的桌码不会被旧订单恢复', async t => {
   const domain = createDomain(() => randomBytes(20).toString('hex'));
   const { call, restart, disk } = await fixture(t, store => {
     const { entry } = domain.placeOrder(store,order('dinein','01'),'a'.repeat(64));
@@ -176,7 +182,7 @@ test('旧库按数字补齐历史合法桌号，读取不写文件，首次管�
     tables:['01','02','03','04','10','101'].map(n=>row(n)),version:1,nextNumber:'102'
   });
   assert.deepEqual(await call(200,'/tables/004'),{number:'04',active:true});
-  assert.equal(disk().tableState,undefined);
+  assert.deepEqual(disk().tableState,await call(200,admin));
   const updated = await call(200,admin+'/101','DELETE',{version:1});
   assert.deepEqual(disk().tableState,updated);
   await restart();

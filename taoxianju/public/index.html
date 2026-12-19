@@ -8,6 +8,8 @@
   <title>陶仙居鱼籽炸酱面 · 扫码点单</title>
   <link rel="icon" href="/logo.svg">
   <link rel="stylesheet" href="/customer.css">
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/theme.js"></script>
   <script src="/assistant.js" defer></script>
   <script src="/customer.js" defer></script>
 </head>
@@ -21,6 +23,7 @@
           <h1>陶仙居鱼籽炸酱面</h1>
           <button id="address" class="subtle" aria-label="修改用餐方式和桌号"><i data-icon="pin"></i><span id="location"></span><i data-icon="chev"></i></button>
         </div>
+        <button type="button" data-theme-toggle></button>
         <button class="circle" id="bell" aria-label="订单通知" title="订单通知" aria-haspopup="dialog"><i data-icon="bell"></i></button>
       </header>
       <div id="checkingTable" class="loading" role="status">正在确认桌码…</div>
@@ -69,6 +72,7 @@
       <header class="order-heading row">
         <button id="ordersBack" aria-label="返回首页"><i data-icon="back"></i></button>
         <h1 id="ordersTitle">我的订单</h1>
+        <button type="button" data-theme-toggle></button>
       </header>
       <div id="ordersData"></div>
     </section>
@@ -76,6 +80,7 @@
       <header class="order-heading row">
         <button id="back" aria-label="返回我的订单"><i data-icon="back"></i></button>
         <h1>订单详情</h1>
+        <button type="button" data-theme-toggle></button>
       </header>
       <div id="orderData" aria-live="polite"></div>
     </section>

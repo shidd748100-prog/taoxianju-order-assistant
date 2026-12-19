@@ -13,6 +13,13 @@
 .receipt-actions{padding-bottom:calc(15px + env(safe-area-inset-bottom))}
 .receipt-actions small{text-align:center;font-size:13px;margin-bottom:11px;color:#555}
 #receipt-print{width:100%;min-height:47px;font-size:16px}
+@media screen {
+  html[data-theme=dark] #receipt-preview{background:var(--subtle);color:var(--text)}
+  html[data-theme=dark] :is(#receipt-close,.receipt-sizes){background:var(--surface)}
+  html[data-theme=dark] #receipt-preview .receipt-sizes [aria-pressed=true]{background:var(--text);color:var(--base)}
+  html[data-theme=dark] #receipt-body{background:var(--base)}
+  html[data-theme=dark] .receipt-actions small{color:var(--muted)}
+}
 @media(max-height:660px){
   .receipt-tools,.receipt-actions{padding:9px 14px}
   .receipt-actions small{margin-bottom:6px}
@@ -22,6 +29,7 @@
 
 /* All physical measurements apply to both the onscreen proof and the print copy. */
 .receipt-paper{
+  color-scheme:light;
   --font:3.1mm;--inset:4.5mm;--head:5.65mm;--lead:5.85mm;
   --line:0.23mm dashed #131313;--pad:1.75mm;
   width:80mm;margin:0 auto;padding:5mm var(--inset) 6mm;

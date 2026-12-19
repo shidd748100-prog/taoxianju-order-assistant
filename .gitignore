@@ -1,13 +1,22 @@
-# Runtime records, user-uploaded photos, custom data directories
+# Local store and private files
 data/
 demo-data/
 uploads/
 store.json
 store.json.*
+*.sqlite
+*.sqlite.*
+*.sqlite-*
+*.sqlite3
+*.db
+*.db-*
 uploads-*.jpg
 *.tmp
 *.bak
 *.log
+*.pem
+*.p12
+*.key
 taoxianju/test/run-*/
 .env
 .env.*
@@ -19,4 +28,6 @@ desktop.ini
 .idea/
 *.zip
 *.mp4
-
+飞书提交材料/
+界面预览/
+正式交付审查/

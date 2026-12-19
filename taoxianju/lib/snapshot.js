@@ -4,7 +4,7 @@ const { validatePinRecord } = require('./pin');
 // 读取旧数据和落盘前均校验。旧单可以没有访问摘要，顾客接口不会返回此类订单。
 function validateSnapshot(data) {
   function check(ok) {
-    if (!ok) throw new Error('store.json 数据校验失败，未覆盖原文件，请核对备份');
+    if (!ok) throw new Error('门店数据校验失败，未覆盖原文件，请核对备份');
   }
   const text = (s, max, required = false) => typeof s === 'string' &&
     (!required || s.trim().length > 0) && [...s].length <= max && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(s);

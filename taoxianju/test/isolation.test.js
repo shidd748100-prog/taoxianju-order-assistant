@@ -26,7 +26,8 @@ async function fixture(t, pin = String(randomBytes(4).readUInt32BE()).padStart(1
     app.close();
     app.closeAllConnections();
     await closed;
-    fs.unlinkSync(path.join(directory, 'store.json'));
+    fs.unlinkSync(path.join(directory, 'store.sqlite'));
+    fs.unlinkSync(path.join(directory, 'store.sqlite.ready'));
     fs.rmdirSync(directory);
   });
   app.listen(0, '127.0.0.1');
@@ -167,7 +168,7 @@ test('本机演示登录拒绝代理请求和跨站请求，管理码不出现�
   await call('/api/login', 403, {'Sec-Fetch-Site':'cross-site'}, { demo:true });
   await call('/api/login', 401, {}, {pin:['invalid']});
   assert.doesNotMatch(JSON.stringify(info), /adminAuth|ADMIN_PIN|session/);
-  for (const resource of ['/lib/domain.js','/lib/storage.js','/lib/auth.js','/data/store.json','/store.json','/test/isolation.test.js']) {
+  for (const resource of ['/lib/domain.js','/lib/storage.js','/lib/sqlite.js','/lib/auth.js','/data/store.json','/store.json','/data/store.sqlite','/data/store.sqlite.ready','/test/isolation.test.js']) {
     await call(resource,404);
   }
   const home = await call('/',200);

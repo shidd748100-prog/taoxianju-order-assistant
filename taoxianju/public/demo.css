@@ -5,3 +5,34 @@ main{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
 #code{max-width:min(94vw,940px);width:940px;height:min(875px,94vh);overflow:hidden}
 #code .close{z-index:1;top:8px;right:10px}
 @media(max-width:760px){#code{width:min(96vw,540px);max-width:96vw}}
+/* 顶部工具和底部四个视角在小屏上也保留完整点击区域。 */
+nav button,.switch button{min-height:44px}
+nav [data-theme-toggle]{flex:none}
+.close{width:44px;height:44px}
+#code .close{top:6px}
+@media(max-width:739px){
+  header{padding-top:max(8px,env(safe-area-inset-top))}
+  nav button{padding-inline:10px}
+  .switch button{white-space:nowrap}
+  #notice{max-width:calc(100% - 24px);white-space:normal;width:max-content}
+}
+@media(max-width:360px){
+  #qr svg{display:none}
+  nav button{padding-inline:9px}
+  #info{padding:22px}
+}
+html[data-theme=dark],html[data-theme=dark] body{background:#0c0e10;color:#f5f6f8}
+html[data-theme=dark] :is(.brand span,p,li,small){color:#b3bac3}
+html[data-theme=dark] b{color:#f5f6f8}
+html[data-theme=dark] .brand img{border-radius:50%;box-shadow:0 0 0 1px #ffffff38}
+html[data-theme=dark] :is(.device,.status,iframe){background:#111315}
+html[data-theme=dark] .device{box-shadow:0 0 0 1px #ffffff24}
+html[data-theme=dark] :is(.switch,dialog){background:#1d2024;border-color:#ffffff25}
+html[data-theme=dark] dialog::backdrop{background:#0009}
+html[data-theme=dark] :is(#help,.close){background:#292d32;color:#f5f6f8}
+html[data-theme=dark] :is(.switch button:not(.sel),#resetDemo){background:transparent}
+html[data-theme=dark] :is(#qr,#notice,.switch .sel){background:#f5f6f8;color:#111315}
+@media(hover:hover){
+  html[data-theme=dark] :is(#help,.close,.switch button:not(.sel),#resetDemo):hover{background:#393f46}
+  html[data-theme=dark] :is(#qr,.switch .sel):hover{background:#dce1e8}
+}

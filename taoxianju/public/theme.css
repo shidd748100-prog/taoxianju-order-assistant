@@ -1,0 +1,28 @@
+@media screen {
+  html[data-theme="dark"] { color-scheme:dark }
+  html[data-theme="light"] { color-scheme:light }
+}
+button[data-theme-toggle] {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  flex:0 0 auto;
+  width:var(--theme-toggle-size,44px);
+  height:var(--theme-toggle-size,44px);
+  min-height:var(--theme-toggle-size,44px);
+  border:0;
+  border-radius:50%;
+  padding:0;
+  color:#101113;
+  background:#f6f6f6;
+  cursor:pointer;
+  touch-action:manipulation;
+}
+button[data-theme-toggle] svg { width:22px; height:22px; display:block; flex:none; pointer-events:none }
+button[data-theme-toggle]:focus-visible { outline:2px solid #4388e9; outline-offset:2px }
+html[data-theme="dark"] button[data-theme-toggle] { color:#f5f6f8; background:#292d32 }
+@media (hover:hover) {
+  button[data-theme-toggle]:hover { background:#e5e7e9 }
+  html[data-theme="dark"] button[data-theme-toggle]:hover { background:#373e46 }
+}
+@media print { button[data-theme-toggle] { display:none!important } }

@@ -127,6 +127,7 @@ function initOffline(pages, images) {
 function inline(doc) {
   return doc.replace(/<link[^>]+href="\/([a-z-]+\.css)"[^>]*>/gi, (_,file) => '<style>' + read(file) + '</style>')
     .replace(/<script[^>]*src="[^"]+"[^>]*><\/script>/gi,'')
+    .replace('</head>', () => '<script>' + read('theme.js') + '</script></head>')
     .replaceAll('/logo.svg', logo);
 }
 function scene(name, files) {
@@ -158,7 +159,7 @@ const controller = read('demo.js')
   '\n$("#resetDemo").onclick=()=>{if(confirm("清空本次演示的桌码、订单和菜单修改，重新开始吗？"))location.reload()};';
 const html = inline(read('demo.html'))
   .replace(/<title>.*?<\/title>/, '<title>陶仙居 · 离线双屏演示</title>')
-  .replace('鱼籽炸酱面</span>', '鱼籽炸酱面 · 离线演示</span>')
+  .replace('鱼籽炸酱面</span>', '离线预览 · 刷新重置</span>')
   .replace('微信扫码</button>', '桌码管理</button>')
   .replace('</ol><small id="tip">','</ol><p><button id="resetDemo" style="border:1px solid #ccc;border-radius:24px;padding:10px 18px">重置演示</button></p><small id="tip">')
   .replace(/<p id="intro">.*?<\/p>/, '<p id="intro">当前是离线演示。用左屏点单，用下方按钮切换右屏视角。点「桌码管理」可新建、暂停或删除桌码，选「在演示中点餐」可切换左侧餐桌。现场扫码需启动门店服务。</p>')

@@ -1,0 +1,13 @@
+{
+  "name": "taoxianju-order-assistant",
+  "version": "1.1.0",
+  "private": true,
+  "description": "陶仙居扫码点单助手 · 单店局域网版",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node taoxianju/server.js",
+    "test": "node --test \"taoxianju/test/*.test.js\"",
+    "check:db": "node taoxianju/check-db.cjs",
+    "build:preview": "node taoxianju/build-offline.cjs"
+  }
+}

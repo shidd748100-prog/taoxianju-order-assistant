@@ -100,7 +100,8 @@
       stopAnnouncements();
       window.receiptPrinter?.close();
     }
-    app.innerHTML = `<div class="signin">
+    app.innerHTML = `<div class="login-tools"><button type="button" data-theme-toggle></button></div>
+    <div class="signin">
       <img src="/logo.svg" width="72" height="72" alt="">
       <p>陶仙居鱼籽炸酱面</p>
       <h1>${title}</h1>
@@ -163,6 +164,7 @@
         </div>
         <nav aria-label="切换工作台">${nav.map(([link,symbol,text]) => `<a href="/${link}" ${text===title?'aria-current="page"':''}>${icon(symbol)}${text}</a>`).join('')}</nav>
         ${compact && !kitchen ? `<button type="button" class="table-link" id="tableManager">${icon('qr',17)}桌码管理</button>` : ''}
+        <button type="button" data-theme-toggle></button>
         <button type="button" id="logout" aria-label="退出登录" title="退出登录">${icon('exit')}</button>
       </header>
       <div id="offline" hidden>连接已中断，正在重新连接门店…</div>

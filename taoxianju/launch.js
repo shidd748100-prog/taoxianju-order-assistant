@@ -30,6 +30,7 @@ async function launch() {
   const local = bound === '0.0.0.0' ? '127.0.0.1' : bound === '::' ? '::1' : bound;
   const origin = 'http://' + (local.includes(':') ? '[' + local + ']' : local) + ':' + port;
   console.log('\n陶仙居鱼籽炸酱面 · 扫码点单');
+  console.log('本机 SQLite 已就绪。此服务中的订单与菜单改动会保存。');
   console.log('双屏演示  ' + origin + '/demo');
   console.log('桌码管理  ' + origin + '/qr.html');
   console.log('店主后台  ' + origin + '/admin');

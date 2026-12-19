@@ -1,13 +1,17 @@
 <!DOCTYPE html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ebebeb">
 <title>陶仙居 · 点单演示</title><link rel="icon" href="/logo.svg">
-<link rel="stylesheet" href="/demo.css"><script defer src="/demo.js"></script>
+<link rel="stylesheet" href="/demo.css"><link rel="stylesheet" href="/theme.css">
+<script src="/theme.js"></script>
+<script defer src="/demo.js"></script>
 </head><body>
 <header><div class="brand"><img src="/logo.svg" alt="" width="36"><div>陶仙居<span>鱼籽炸酱面</span></div></div>
 <nav aria-label="演示工具">
 <button id="qr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4v4M21 13v1M14 18v3h3"/></svg>微信扫码</button>
 <button id="help">演示说明</button>
+<button type="button" data-theme-toggle></button>
 </nav></header>
 <main><section class="pair">
 <div class="device" id="guestPanel"><div class="status"></div><iframe id="guest" title="顾客点单"></iframe></div>
@@ -25,7 +29,7 @@
 <li><b>2:00　问问助手</b>试试「20 元以内不辣的面」，选好后改成打包。</li>
 <li><b>3:00　菜单变更</b>店主后台改价、标记售罄。检查顾客端金额和按钮，再恢复菜单。</li>
 <li><b>4:00　核对订单</b>提交打包单，核对总价、备注和取餐号。点返回箭头，在「我的订单」里查看堂食单的成交价。</li>
-</ol><small id="tip">演示订单保存在本机。到店付款，未接入线上支付。</small>
+</ol><small id="tip">点右上角的月亮或太阳切换主题。本页连接门店 SQLite 数据库，下单和改价会保留。到店付款，未接入线上支付。</small>
 </dialog>
 <dialog id="code"><button class="close" aria-label="关闭">×</button><iframe id="qrFrame" title="桌码管理"></iframe></dialog>
 <div id="notice" role="status" hidden></div>

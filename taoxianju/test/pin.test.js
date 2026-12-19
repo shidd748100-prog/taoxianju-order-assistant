@@ -43,10 +43,11 @@ test('本机配置拒绝命令行参数与输入输出重定向，打开数据�
 test('隐藏输入与二次确认，原码不正确或取消设置时保持原文件，改码后重启验证', async t => {
   const parent = fs.realpathSync.native(os.tmpdir());
   const dir = fs.mkdtempSync(path.join(parent, 'txj-pin-'));
-  const file = path.join(dir, 'store.json');
+  const file = path.join(dir, 'store.sqlite');
   t.after(() => {
     assert.equal(path.dirname(fs.realpathSync.native(dir)), parent);
     if (fs.existsSync(file)) fs.unlinkSync(file);
+    if (fs.existsSync(file+'.ready')) fs.unlinkSync(file+'.ready');
     fs.rmdirSync(dir);
   });
   const initial = openDatabase(dir).data;
@@ -75,14 +76,14 @@ test('隐藏输入与二次确认，原码不正确或取消设置时保持原�
   }
   const a = '01062539', b = '874109571659';
   await run(a, a);
-  const stored = fs.readFileSync(file, 'utf8');
-  assert.ok(!stored.includes(JSON.stringify(a)));
+  const stored = fs.readFileSync(file);
+  assert.ok(!stored.includes(a));
   assert.equal(await verifyPin(a, openDatabase(dir).data.adminAuth), true);
   await assert.rejects(run(b), /原管理码有误/);
   await assert.rejects(run(a, b, a), /两次输入不一致/);
   await assert.rejects(run(a, 'bad!'), /4 至 12/);
   await assert.rejects(run(), /取消设置/);
-  assert.equal(fs.readFileSync(file, 'utf8'), stored);
+  assert.deepEqual(fs.readFileSync(file), stored);
   await run(a, b, b);
   const { adminAuth, ...unchanged } = openDatabase(dir).data;
   assert.deepEqual(unchanged, initial);

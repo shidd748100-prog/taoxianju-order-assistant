@@ -7,7 +7,7 @@ const { randomBytes, createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
-const { createServer } = require('../server');
+const { createServer, openDatabase } = require('../server');
 
 async function open(t) {
   const directory = fs.mkdtempSync(path.join(__dirname, 'run-'));
@@ -30,7 +30,10 @@ async function open(t) {
       }
       fs.rmdirSync(uploads);
     }
-    fs.unlinkSync(path.join(directory, 'store.json'));
+    for (const name of ['store.sqlite','store.sqlite.ready','store.json']) {
+      const file = path.join(directory, name);
+      if (fs.existsSync(file)) fs.unlinkSync(file);
+    }
     fs.rmdirSync(directory);
   });
   const restart = async () => {
@@ -116,7 +119,7 @@ test('公开菜单与店主管理权限隔离，登出立即失效', async t => 
   assert.equal((await api('admin/menu')).items.length, 9);
   await api('logout', 'POST');
   await api('admin/menu', 'GET', undefined, 401);
-  for (const url of ['/data/store.json', '/server.js', '/test/service.test.js']) {
+  for (const url of ['/data/store.json', '/data/store.sqlite', '/store.sqlite', '/server.js', '/test/service.test.js']) {
     assert.equal((await fetch(base + url)).status, 404);
   }
 });
@@ -169,10 +172,10 @@ test('顾客凭证只从请求头读取，绑定订单及重试，店主登录�
   }
   const { order } = await submit();
   const pathToOrder = 'orders/' + order.id;
-  const raw = fs.readFileSync(path.join(directory, 'store.json'), 'utf8');
+  const raw = fs.readFileSync(path.join(directory, 'store.sqlite'));
   assert.equal(raw.includes(visitKey), false);
   const visitHash = createHash('sha256').update(visitKey, 'ascii').digest('hex');
-  assert.equal(JSON.parse(raw).orders[0].visitHash, visitHash);
+  assert.equal(openDatabase(directory).data.orders[0].visitHash, visitHash);
   await login();
   for (const invalid of missing) {
     assert.equal((await api(pathToOrder, 'GET', undefined, 401, false, invalid)).code, 'VISIT_REQUIRED');
@@ -204,8 +207,10 @@ test('旧订单未绑定顾客凭证，保留在后台，不能由新顾客认�
   const { order } = await submit();
   await stop();
   const file = path.join(directory, 'store.json');
-  const legacy = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const legacy = structuredClone(openDatabase(directory).data);
   delete legacy.orders[0].visitHash;
+  // 在专用临时目录还原旧版店铺，验证首次升级及随后的写入。
+  for (const name of ['store.sqlite','store.sqlite.ready']) fs.unlinkSync(path.join(directory,name));
   fs.writeFileSync(file, JSON.stringify(legacy));
   await restart();
   await login();
@@ -214,7 +219,8 @@ test('旧订单未绑定顾客凭证，保留在后台，不能由新顾客认�
   await submit({}, 409);
   await api('admin/orders/' + order.id, 'PATCH', {status:'preparing'});
   await api('orders/' + order.id, 'GET', undefined, 404, true);
-  const updated = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(fs.readFileSync(file,'utf8'), JSON.stringify(legacy));
+  const updated = openDatabase(directory).data;
   assert.equal(updated.orders.length, 1);
   assert.equal(updated.orders[0].status, 'preparing');
   assert.equal(Object.hasOwn(updated.orders[0], 'visitHash'), false);
@@ -341,7 +347,7 @@ test('新增和编辑菜品上传照片，前端只接收图片地址，去重�
   assert.equal(fs.readdirSync(images).length, 2);
   assert.equal((await api('admin/menu/roe','PATCH',{ image: url })).item.image, url);
   assert.equal((await api('admin/menu/roe','PATCH',{ image: '/images/roe.webp' })).item.image, '/images/roe.webp');
-  assert.equal(fs.readFileSync(path.join(directory, 'store.json'), 'utf8').includes(jpegPrefix), false);
+  assert.equal(fs.readFileSync(path.join(directory, 'store.sqlite')).includes(jpegPrefix), false);
   await env.restart();
   assert.equal((await api('menu')).items.at(-1).image, item.image);
   // 换图后老文件保留用于恢复，但不再经网页发布。

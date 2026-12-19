@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomBytes, createHash } = require('node:crypto');
+const { openSqlite } = require('./sqlite');
 
 const IMAGE_URL = /^\/images\/uploads-([0-9a-f]{64})\.jpg$/;
 const IMAGE_LIMIT = 2 * 1024 * 1024;
@@ -97,12 +98,13 @@ function freezeSnapshot(value) {
   return value;
 }
 
-function openStore(directory, { publicDir, initialData, decodeImageData, fail, validateSnapshot }) {
+function openStore(directory, { publicDir, initialData, tableState, decodeImageData, fail, validateSnapshot }) {
   const dir = privateRoot(directory, publicDir);
   const root = lookup(dir);
-  const file = path.join(dir, 'store.json');
+  const file = path.join(dir, 'store.sqlite');
+  const marker = file + '.ready';
+  const legacy = path.join(dir, 'store.json');
   const uploads = path.join(dir, 'uploads');
-  let current, revision = null;
 
   function checkRoot() {
     const now = lookup(dir);
@@ -124,18 +126,9 @@ function openStore(directory, { publicDir, initialData, decodeImageData, fail, v
 
   function save(next) {
     validateSnapshot(next);
-    const bytes = Buffer.from(JSON.stringify(next, null, 2));
-    const nextRevision = digest(bytes);
     freezeSnapshot(next);
-    checkRoot();
-    atomicWrite(file, bytes, () => {
-      checkRoot();
-      // 按整份内容检测外部修改，含菜单版本未变化的订单写入。仍只支持单进程。
-      const existing = readPrivate(file);
-      if ((existing && digest(existing)) !== revision) throw new Error('数据文件已被其他服务修改，请重新加载');
-    });
+    sqlite.commit(current, next);
     current = next;
-    revision = nextRevision;
   }
 
   function imageBytes(url) {
@@ -172,18 +165,52 @@ function openStore(directory, { publicDir, initialData, decodeImageData, fail, v
     res.end(req.method === 'HEAD' ? undefined : bytes);
   }
 
-  imageDirectory(false);
-  const original = readPrivate(file);
-  if (original === null) {
-    save(initialData());
-  } else {
-    let parsed;
-    try { parsed = JSON.parse(original.toString('utf8')); }
-    catch { throw new Error('store.json 格式异常，未覆盖原文件'); }
-    validateSnapshot(parsed);
-    current = freezeSnapshot(parsed);
-    revision = digest(original);
+  function checkDatabase() {
+    checkRoot();
+    const now = lookup(file);
+    if (!sameFile(original, now)) throw new Error('门店数据库已被其他服务修改，请重新加载');
+    regular(now);
+    for (const ext of ['-journal','-wal','-shm']) {
+      const info = lookup(file + ext);
+      if (info) regular(info);
+    }
   }
+
+  imageDirectory(false);
+  checkRoot();
+  let original = lookup(file), seed;
+  const ready = lookup(marker);
+  if (ready) regular(ready);
+  if (!original) {
+    // 已完成首次初始化的目录若丢库，拒绝回退到旧 JSON 或自动新建空店。
+    if (ready || ['-journal','-wal','-shm'].some(ext => lookup(file + ext))) {
+      throw new Error('门店数据库缺失，请从完整备份恢复');
+    }
+    const json = readPrivate(legacy);
+    if (json === null) seed = initialData();
+    else {
+      try { seed = JSON.parse(json.toString('utf8')); }
+      catch { throw new Error('store.json 格式异常，未覆盖原文件'); }
+    }
+    validateSnapshot(seed);
+    if (json && !Object.hasOwn(seed,'tableState') && tableState) {
+      seed.tableState = tableState(seed);
+      validateSnapshot(seed);
+    }
+    checkRoot();
+    const fd = fs.openSync(file, 'wx', 0o600);
+    try { original = fs.fstatSync(fd, {bigint:true}); }
+    finally { fs.closeSync(fd); }
+  }
+  let sqlite;
+  try { sqlite = openSqlite(file,checkDatabase,validateSnapshot,seed); }
+  catch (error) {
+    // 只回收本进程刚创建且初始化事务未成功的空文件。旧 JSON 与任何既有数据库都不覆盖。
+    if (seed && sameFile(original,lookup(file)) && lookup(file).size === 0n) fs.unlinkSync(file);
+    throw error;
+  }
+  if (!ready) atomicWrite(marker,Buffer.from('store.sqlite\n'),checkDatabase);
+  let current = freezeSnapshot(sqlite.data);
   return { get data() { return current; }, save, saveImage, hasImage: url => !!imageBytes(url), serveImage };
 }
 
